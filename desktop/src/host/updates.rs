@@ -14,7 +14,7 @@ use velopack::{
     sources::FileSource,
 };
 
-const RELEASES: &str = "https://github.com/jesdga95/basalt-desktop/releases";
+const RELEASES: &str = "https://github.com/WyattCode/basalt-desktop/releases";
 const ID: &str = "BasaltDesktop";
 const KEY: &str = include_str!("../../../keys/release.pub");
 const VERSION: &str = env!("CARGO_PKG_VERSION");

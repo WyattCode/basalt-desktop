@@ -51,7 +51,7 @@ Ways to reach a machine:
 
 ## Install
 
-Download the file for your computer from [GitHub Releases](https://github.com/jesdga95/basalt-desktop/releases).
+Download the file for your computer from [GitHub Releases](https://github.com/WyattCode/basalt-desktop/releases).
 
 The builds are not code signed for the operating system. The Mac app carries only an ad-hoc signature and has no Apple
 notarization. The Windows installer has no publisher certificate. The Linux AppImage has no signature. Each system
@@ -70,11 +70,11 @@ warns once on the first launch. Basalt never turns off a system security check f
 
 Every release also carries `release.json` and `release.json.minisig`. The manifest lists the name, size and SHA-256 of
 each installer and update package, and the signature is a Minisign signature made with the Basalt Desktop release key
-(Ed25519, key ID `7FE0EBE5A2085B34`, public half in [`keys/release.pub`](keys/release.pub)). To check a download, install
+(Ed25519, key ID `AC2E7F982CAFE248`, public half in [`keys/release.pub`](keys/release.pub)). To check a download, install
 [minisign](https://jedisct1.github.io/minisign/), download both files, and run:
 
 ```sh
-minisign -Vm release.json -P RWQ0Wwii5evgf1N3THGd7DT5vPSBKIazEBx94y0SuP51yM8cDV6PFURI
+minisign -Vm release.json -P RWRI4q8smH8urPY/8tcXH0ntfHuk6qeiwHtAZh95RH/m2nE4p4huxcxF
 ```
 
 It prints `Signature and comment signature verified`. Then compare the SHA-256 of the installer with its line in

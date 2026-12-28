@@ -1,6 +1,6 @@
 # Updating Basalt
 
-Install the release for your computer from [GitHub Releases](https://github.com/jesdga95/basalt-desktop/releases).
+Install the release for your computer from [GitHub Releases](https://github.com/WyattCode/basalt-desktop/releases).
 Copy Basalt.app out of the DMG into a writable Applications folder, run Setup on Windows, or make the Linux AppImage
 executable and keep it in a writable folder with AppImage support. Source builds and standalone development
 packages do not check for releases.
@@ -89,7 +89,7 @@ Releases are not code signed for the operating system, so the manifest signature
 2. Download `release.json` and `release.json.minisig` from the release page into one folder and run:
 
    ```sh
-   minisign -Vm release.json -P RWQ0Wwii5evgf1N3THGd7DT5vPSBKIazEBx94y0SuP51yM8cDV6PFURI
+   minisign -Vm release.json -P RWRI4q8smH8urPY/8tcXH0ntfHuk6qeiwHtAZh95RH/m2nE4p4huxcxF
    ```
 
    The key is the one in [`keys/release.pub`](../keys/release.pub), and `-p keys/release.pub` works too. A good file
@@ -111,7 +111,7 @@ Releases are not code signed for the operating system, so the manifest signature
 1. Keep the Desktop, Agent and Manager workspace versions together. A protocol bump is allowed: Desktop updates
    older Managers in place. Keep the update contract in docs/protocol.md stable across protocols, and keep data
    changes readable by the previous Manager for rollback.
-2. `keys/release.pub` is the Basalt Desktop release key (Minisign key ID 7FE0EBE5A2085B34). Its private half lives
+2. `keys/release.pub` is the Basalt Desktop release key (Minisign key ID AC2E7F982CAFE248). Its private half lives
    only in the repository secret `BASALT_SIGN_KEY`, which the release job passes to `basalt-sign` as
    `BASALT_DESKTOP_SIGN_KEY`, and an offline backup. An installed Desktop
    trusts only the key it shipped with, so changing the key needs a release signed with the old key that carries the
