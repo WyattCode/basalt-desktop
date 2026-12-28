@@ -296,7 +296,7 @@ impl State {
             "update" => self.update = v.clone(),
             "pair:progress" => self.setup.report(v),
             "remove:progress" => self.uninstall_progress(v),
-            _ => self.error = "Unknown service message.".into(),
+            _ => self.error = crate::i18n::t("Unknown service message.").into(),
         }
     }
     fn stream(&mut self, v: &V) {

@@ -1,4 +1,5 @@
 use super::*;
+use basalt_desktop::i18n::t;
 
 const SIZE: f32 = 44.;
 const OFF: u32 = 0x676a70;
@@ -27,29 +28,29 @@ impl Power {
 
     pub(super) fn status(self) -> (&'static str, u32) {
         match self {
-            Self::Running => ("Running", GREEN),
-            Self::Starting => ("Starting", WARN),
-            Self::Stopping => ("Stopping", WARN),
-            Self::Failed => ("Failed", RED),
-            Self::Stopped => ("Stopped", SOFT),
-            Self::Unknown => ("Checking", SOFT),
+            Self::Running => (t("Running"), GREEN),
+            Self::Starting => (t("Starting"), WARN),
+            Self::Stopping => (t("Stopping"), WARN),
+            Self::Failed => (t("Failed"), RED),
+            Self::Stopped => (t("Stopped"), SOFT),
+            Self::Unknown => (t("Checking"), SOFT),
         }
     }
 
     fn action(self, s: &State) -> (&'static str, Option<&'static str>) {
         if s.switching() {
-            return ("Switching engine versions", None);
+            return (t("Switching engine versions"), None);
         }
         if s.data("engine-busy") == true {
-            return ("Engine operation in progress", None);
+            return (t("Engine operation in progress"), None);
         }
         match self {
-            Self::Running => ("Stop engine", Some("stop")),
-            Self::Starting => ("Cancel startup", Some("cancel")),
-            Self::Stopping => ("Stopping engine", None),
-            Self::Unknown => ("Checking engine status", None),
-            _ if !s.configured() => ("Choose a model to start the engine", Some("models")),
-            _ => ("Start engine", Some("start")),
+            Self::Running => (t("Stop engine"), Some("stop")),
+            Self::Starting => (t("Cancel startup"), Some("cancel")),
+            Self::Stopping => (t("Stopping engine"), None),
+            Self::Unknown => (t("Checking engine status"), None),
+            _ if !s.configured() => (t("Choose a model to start the engine"), Some("models")),
+            _ => (t("Start engine"), Some("start")),
         }
     }
 
@@ -65,7 +66,7 @@ impl Power {
     }
 
     pub(super) fn caption(self, s: &State, cx: &Cx) -> Div {
-        if self == Self::Running { models::controls(s, cx) } else { caption(self.caption_word()) }
+        if self == Self::Running { models::controls(s, cx) } else { caption(t(self.caption_word())) }
     }
 
     pub(super) fn button(self, s: &State, cx: &Cx) -> Stateful<Div> {

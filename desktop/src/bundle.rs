@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,8 +17,16 @@ pub struct Asset {
 pub static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/bundle.rs"));
 pub fn find(kind: &str, target: &str) -> Result<&'static Asset> {
     ASSETS.iter().find(|a| a.kind == kind && a.target == target).with_context(|| {
-        format!("This build does not support {target}. Install a Basalt build that includes its {kind}.")
+        tf("This build does not support {0}. Install a Basalt build that includes its {1}.", &[&target, &part(kind)])
     })
+}
+/// What a bundled program is called in a message.
+fn part(kind: &str) -> &str {
+    match kind {
+        "manager" => t("manager"),
+        "agent" => t("agent"),
+        other => other,
+    }
 }
 impl Asset {
     pub fn extract(&self, profile: &Path) -> Result<PathBuf> {
@@ -35,9 +44,7 @@ impl Asset {
         }
         ensure!(
             hex::encode(Sha256::digest(self.bytes)) == self.sha,
-            "Damaged embedded {} for {}",
-            self.kind,
-            self.target
+            tf("Damaged embedded {0} for {1}", &[&part(self.kind), &self.target])
         );
         let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
         tmp.write_all(self.bytes)?;

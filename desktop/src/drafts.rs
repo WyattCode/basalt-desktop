@@ -1,6 +1,9 @@
 //! What is typed and attached in a chat and not sent yet stays with its chat: when another one is opened, and when the
 //! app ends. The Agent keeps it beside the chat's own file; a chat that has not begun has a place of its own there.
-use crate::state::*;
+use crate::{
+    i18n::{tf, tm},
+    state::*,
+};
 use serde_json::{Value as V, json};
 use std::rc::Rc;
 
@@ -82,7 +85,7 @@ impl State {
                     k.saved = given;
                     s.save_draft(key);
                 }
-                Err(e) => s.error = format!("What you typed could not be saved. {e}"),
+                Err(e) => s.error = tf("What you typed could not be saved. {0}", &[&tm(&e)]),
             }
         });
     }

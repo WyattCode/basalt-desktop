@@ -1,4 +1,5 @@
 use super::*;
+use basalt_desktop::i18n::t;
 use chrono::{Local, TimeZone};
 
 fn clock(t: i64) -> String {
@@ -51,11 +52,12 @@ pub(super) fn plot(s: &State, index: usize, seconds: i64, suffix: &'static str, 
                 paint(tick(ceiling * i as f64 / 4.), right + px(8.), y - px(8.), w, cx, DIM);
             }
             if data.is_empty() {
-                paint("Waiting for samples…".into(), left + px(4.), top + height * 0.42, w, cx, SOFT);
+                paint(t("Waiting for samples…").into(), left + px(4.), top + height * 0.42, w, cx, SOFT);
                 return;
             }
             for i in 0..4 {
-                let title = if i == 3 && !paused { "Now".to_string() } else { clock(end - seconds + i * seconds / 3) };
+                let title =
+                    if i == 3 && !paused { t("Now").to_string() } else { clock(end - seconds + i * seconds / 3) };
                 let x = left + width * (i as f32 / 3.)
                     - px(if i == 0 {
                         0.

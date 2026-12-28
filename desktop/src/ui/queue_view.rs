@@ -2,6 +2,7 @@
 use super::{shell::*, *};
 use basalt_desktop::asking::questions;
 use basalt_desktop::chat::edit_key;
+use basalt_desktop::i18n::t;
 
 /// A waiting message on its way to another place in the queue.
 struct Moving {
@@ -46,13 +47,13 @@ impl Desktop {
         }
         let question = !salty && !questions(c).is_empty();
         let when = if queue.paused {
-            "Paused, sent with your next message"
+            t("Paused, sent with your next message")
         } else if c.streaming {
-            "Sent at the next step"
+            t("Sent at the next step")
         } else if question {
-            "Sent after your answer"
+            t("Sent after your answer")
         } else {
-            "Sent when the model is ready"
+            t("Sent when the model is ready")
         };
         let rows = queue.items.iter().enumerate().map(|(i, q)| self.queued_row(salty, i, q, asked || question, cx));
         Some(
@@ -67,7 +68,7 @@ impl Desktop {
                         .px(px(10.))
                         .h(px(28.))
                         .gap(px(8.))
-                        .child(label("Queued", 13., FG).font_family("BasaltMedium").flex_none())
+                        .child(label(t("Queued"), 13., FG).font_family("BasaltMedium").flex_none())
                         .child(label(when, 13., if queue.paused { WARN } else { SOFT }).truncate()),
                 )
                 .child(
@@ -92,8 +93,10 @@ impl Desktop {
                 .child(
                     row()
                         .justify_end()
-                        .child(action(cx, name("queued-cancel"), control("", "Cancel"), move |s| s.cancel_edit(salty)))
-                        .child(action(cx, name("queued-save"), control("", "Save"), move |s| s.submit_edit(salty))),
+                        .child(action(cx, name("queued-cancel"), control("", t("Cancel")), move |s| {
+                            s.cancel_edit(salty)
+                        }))
+                        .child(action(cx, name("queued-save"), control("", t("Save")), move |s| s.submit_edit(salty))),
                 )
                 .into_any_element();
         }
@@ -133,9 +136,9 @@ impl Desktop {
             .when(files > 0, |d| {
                 d.child(icon("clip").size(px(14.)).ml(px(8.))).child(label(files.to_string(), 13., SOFT).mr(px(6.)))
             })
-            .when(!asked, |d| d.child(does("queued-now", "up", "Send now", State::send_queued_now)))
-            .child(does("queued-edit", "edit", "Edit", State::edit_queued))
-            .child(does("queued-delete", "trash", "Delete", State::delete_queued))
+            .when(!asked, |d| d.child(does("queued-now", "up", t("Send now"), State::send_queued_now)))
+            .child(does("queued-edit", "edit", t("Edit"), State::edit_queued))
+            .child(does("queued-delete", "trash", t("Delete"), State::delete_queued))
             .measure(name("queued"), cx)
             .cursor_grab()
             .on_drag(moving, |moving, _, _, cx| cx.new(|_| Ghost(moving.title.clone())))

@@ -1,4 +1,7 @@
-use crate::state::{State, bytes, list, number, text};
+use crate::{
+    i18n::{t, tm},
+    state::{State, bytes, list, number, text},
+};
 
 #[derive(Debug, PartialEq)]
 pub enum Blocker {
@@ -20,18 +23,23 @@ impl State {
         if let Some(driver) = reasons.iter().find(|line| line.starts_with("Driver")) {
             let loops = driver.contains("loops");
             let need = if loops {
-                "615.71.09 or newer"
+                t("615.71.09 or newer")
             } else if m["os"] == "linux" {
-                "580.95.05 or newer"
+                t("580.95.05 or newer")
             } else if m["arch"] == "arm64" {
-                "R616 branch or newer"
+                t("R616 branch or newer")
             } else {
-                "R580 branch or newer"
+                t("R580 branch or newer")
             };
-            return Some(Blocker::Driver { loops, need, installed: m["driver"].as_str().unwrap_or("none").to_owned() });
+            return Some(Blocker::Driver {
+                loops,
+                need,
+                installed: m["driver"].as_str().unwrap_or(t("none")).to_owned(),
+            });
         }
         if !reasons.is_empty() {
-            return Some(Blocker::Machine(reasons.join(". ")));
+            let said = reasons.iter().map(|reason| tm(reason)).collect::<Vec<_>>();
+            return Some(Blocker::Machine(said.join(t(". "))));
         }
         if !self.setup.ready {
             return None;

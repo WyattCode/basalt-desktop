@@ -3,6 +3,7 @@ use basalt_common::packs;
 use basalt_desktop::{
     downloads::progress,
     fit::{card_name, context, memory_size, rejected, restart_warning, verdict},
+    i18n::{t, tf, tm},
     recommendation::inputs,
 };
 
@@ -58,13 +59,14 @@ impl Model<'_> {
     fn details(&self, server: &str, size: f64) -> String {
         if let Some(m) = self.catalog {
             let location = if self.local.is_some() {
-                format!("on {server}")
+                tf("on {0}", &[&server])
             } else if size > 0. {
                 file_size(size)
             } else {
                 String::new()
             };
-            return [inputs(&m["input"]), format!("up to {} context", context(number(&m["maxContext"]))), location]
+            let limit = tf("up to {0} context", &[&context(number(&m["maxContext"]))]);
+            return [inputs(&m["input"]), limit, location]
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
@@ -144,9 +146,9 @@ fn inventory(s: &State) -> Vec<Model<'_>> {
 
 fn paused_word(done: f64, size: f64) -> String {
     if size > 0. {
-        format!("Paused at {}%", (100. * done / size).floor())
+        tf("Paused at {0}%", &[&(100. * done / size).floor()])
     } else {
-        format!("Paused, {} here", file_size(done))
+        tf("Paused, {0} here", &[&file_size(done)])
     }
 }
 
@@ -157,11 +159,13 @@ pub(super) const READS_SSD: &str = "Reads from SSD";
 /// A model that has no room now and would have it without the other programs on the card.
 pub(super) const GPU_IN_USE: &str = "GPU in use";
 fn in_use_line(plan: &V, held: u64) -> String {
-    let card = match list(&plan["memory"]["cards"]) {
-        [one] => format!("the {}", card_name(plan, one)),
-        _ => "these cards".to_owned(),
-    };
-    format!("Other programs hold {} of {card}. Without them this model fits.", memory_size(held as f64))
+    let held = memory_size(held as f64);
+    match list(&plan["memory"]["cards"]) {
+        [one] => {
+            tf("Other programs hold {0} of the {1}. Without them this model fits.", &[&held, &card_name(plan, one)])
+        }
+        _ => tf("Other programs hold {0} of these cards. Without them this model fits.", &[&held]),
+    }
 }
 
 /// Where a plan keeps the experts the cards do not hold: "106 GB in RAM · 175 GB from SSD".
@@ -171,32 +175,49 @@ pub(super) fn experts_line(plan: &V) -> Option<String> {
     let gb = |n: u64| if n < 1_000_000_000 { "<1 GB".to_owned() } else { format!("{:.0} GB", n as f64 / 1e9) };
     let mut parts = Vec::new();
     if tier >= packs::Tier::Ram && at.held > 0 {
-        parts.push(format!("{} in RAM", gb(at.held)));
+        parts.push(tf("{0} in RAM", &[&gb(at.held)]));
     }
     if tier == packs::Tier::Ssd {
-        parts.push(format!("{} from SSD", gb(at.spill)));
+        parts.push(tf("{0} from SSD", &[&gb(at.spill)]));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// A version's plain name from its format ("NVIDIA 4-bit"), in the current language.
+pub(super) fn version_words(name: &str) -> String {
+    let Some(bits) = name.strip_suffix("-bit") else { return name.to_owned() };
+    match bits.strip_prefix("NVIDIA ") {
+        Some(bits) => tf("NVIDIA {0}-bit", &[&bits]),
+        None => tf("{0}-bit", &[&bits]),
+    }
+}
+/// The title of a shortened setup that fits: the context it fits at.
+fn fits_at(plan: &V) -> String {
+    tf("Fits at {0}", &[&context(number(&plan["memory"]["context"]))])
+}
+/// Whether a `fit_description` title says the model fits over several cards.
+pub(super) fn fits_across(plan: &V, title: &str) -> bool {
+    title == t("Fits across the cards") || title == tf("Fits across {0} GPUs", &[&list(&plan["memory"]["cards"]).len()])
 }
 
 pub(super) fn fit_description(plan: &V) -> (String, String, u32) {
     let memory = &plan["memory"];
     if let Some(reason) = restart_warning(plan) {
-        return ("Unavailable".into(), reason.into(), WARN);
+        return (t("Unavailable").into(), reason.into(), WARN);
     }
     if !memory.is_object() {
         let title = if let Some(update) = plan["update"].as_str().filter(|v| !v.is_empty()) {
-            update.to_owned()
+            tm(update).into_owned()
         } else if let Some(reason) = ["error", "reason"].into_iter().map(|k| text(&plan[k])).find(|r| !r.is_empty()) {
-            format!("No fit preview: {reason}")
+            tf("No fit preview: {0}", &[&tm(reason)])
         } else {
-            "No fit preview".into()
+            t("No fit preview").into()
         };
-        return ("No fit preview".into(), title, ICON);
+        return (t("No fit preview").into(), title, ICON);
     }
     if packs::reads_ssd(plan) {
-        let title =
-            experts_line(plan).map_or(READS_SSD.to_owned(), |at| format!("Some experts are read from the SSD: {at}"));
+        let title = experts_line(plan)
+            .map_or(t(READS_SSD).to_owned(), |at| tf("Some experts are read from the SSD: {0}", &[&at]));
         return (verdict(plan), title, SPILL);
     }
     let count = list(&memory["cards"]).len();
@@ -204,34 +225,34 @@ pub(super) fn fit_description(plan: &V) -> (String, String, u32) {
     let across = count > 1 && matches!(mode, "split" | "peer");
     // a recommended setup shortened to what fits: the words say the context it fits at
     let reduced = plan["reduced"].is_object() && matches!(text(&memory["verdict"]), "fits" | "ram");
-    let at = format!("Fits at {}", context(number(&memory["context"])));
+    let at = fits_at(plan);
     let (color, title) = match text(&memory["verdict"]) {
         "fits" if reduced && !across => (GREEN, at),
         "ram" if reduced && !across => (WARN, at),
-        "fits" if across => (GREEN, format!("Fits across {count} GPUs")),
-        "ram" if across => (WARN, format!("Fits across {count} GPUs")),
+        "fits" if across => (GREEN, tf("Fits across {0} GPUs", &[&count])),
+        "ram" if across => (WARN, tf("Fits across {0} GPUs", &[&count])),
         "no" => {
             return match packs::in_use(plan) {
-                Some(held) => (GPU_IN_USE.into(), in_use_line(plan, held), WARN),
-                None => ("Doesn't fit".into(), "Doesn't fit".into(), RED),
+                Some(held) => (t(GPU_IN_USE).into(), in_use_line(plan, held), WARN),
+                None => (t("Doesn't fit").into(), t("Doesn't fit").into(), RED),
             };
         }
-        "ram" => (WARN, "Fits, some experts in RAM".into()),
+        "ram" => (WARN, t("Fits, some experts in RAM").into()),
         "fits" => {
             let cards = list(&memory["cards"]);
             let peers = cards
                 .iter()
                 .any(|c| c["role"] != "main" && (number(&c["experts"]["count"]) > 0. || number(&c["weights"]) > 0.));
             let title = if peers {
-                "Fits across the cards".to_owned()
+                t("Fits across the cards").to_owned()
             } else if let Some(card) = cards.first() {
-                format!("Fits on the {}", card_name(plan, card))
+                tf("Fits on the {0}", &[&card_name(plan, card)])
             } else {
-                "Fits".to_owned()
+                t("Fits").to_owned()
             };
             (GREEN, title)
         }
-        _ => return ("Unavailable".into(), "Unknown fit estimate".into(), ICON),
+        _ => return (t("Unavailable").into(), t("Unknown fit estimate").into(), ICON),
     };
     (verdict(plan), title, color)
 }
@@ -244,14 +265,14 @@ fn fit_cell(i: usize, s: &State, r: &Model, cx: &Cx) -> AnyElement {
         let gpus = list(&s.hardware["gpus"]);
         let held = gpus.iter().filter_map(|g| g["engine_mib"].as_u64()).sum::<u64>();
         let usage = if held > 0 && !gpus.iter().any(|g| g["engine_usage_unknown"] == true) {
-            format!("{:.1} GB VRAM", held as f64 / 1024.)
+            tf("{0} GB VRAM", &[&format!("{:.1}", held as f64 / 1024.)])
         } else {
-            "Live usage".into()
+            t("Live usage").into()
         };
         return cell
             .child(label(usage, 13., SOFT))
             .id(("fit-cell", i))
-            .tooltip(|_, cx| cx.new(|_| Tip("View current device memory and the restart estimate".into())).into())
+            .tooltip(|_, cx| cx.new(|_| Tip(t("View current device memory and the restart estimate").into())).into())
             .into_any_element();
     }
     let Some(plan) = plan else {
@@ -260,31 +281,31 @@ fn fit_cell(i: usize, s: &State, r: &Model, cx: &Cx) -> AnyElement {
         }
         if s.plans.checking.as_deref() != Some(r.id()) {
             return cell
-                .child(label(if s.plans.checking.is_some() { "Queued" } else { "—" }, 13., DIM))
+                .child(label(if s.plans.checking.is_some() { t("Queued") } else { "—" }, 13., DIM))
                 .into_any_element();
         }
         return cell
             .child(steps::pulsing_hexagon(WARN, 10., 11.))
-            .child(label("Measuring…", 13., SOFT).line_height(px(20.15)))
+            .child(label(t("Measuring…"), 13., SOFT).line_height(px(20.15)))
             .id(("measuring", i))
-            .tooltip(|_, cx| cx.new(|_| Tip("Measuring on your hardware".into())).into())
+            .tooltip(|_, cx| cx.new(|_| Tip(t("Measuring on your hardware").into())).into())
             .into_any_element();
     };
     let (word, mut title, color) = fit_description(plan);
     let single = list(&s.hardware["gpus"]).len() > 1 && list(&plan["memory"]["cards"]).len() == 1;
     if color == RED && single {
-        title = "Doesn’t fit this single-GPU plan. Check other card layouts in Model settings.".into();
+        title = t("Doesn’t fit this single-GPU plan. Check other card layouts in Model settings.").into();
     }
     let can = plan["memory"].is_object();
     let word = match color {
-        _ if plan["reduced"].is_object() && title.starts_with("Fits at ") => title.as_str(),
-        GREEN if title.starts_with("Fits across ") => "Across GPUs",
-        RED if single => "Too large for 1 GPU",
-        GREEN => "Fits on GPU",
-        WARN if word == GPU_IN_USE => GPU_IN_USE,
-        WARN if restart_warning(plan).is_none() => "Experts in RAM",
-        SPILL => READS_SSD,
-        RED => "Too large",
+        _ if plan["reduced"].is_object() && title == fits_at(plan) => title.as_str(),
+        GREEN if fits_across(plan, &title) => t("Across GPUs"),
+        RED if single => t("Too large for 1 GPU"),
+        GREEN => t("Fits on GPU"),
+        WARN if word == t(GPU_IN_USE) => t(GPU_IN_USE),
+        WARN if restart_warning(plan).is_none() => t("Experts in RAM"),
+        SPILL => t(READS_SSD),
+        RED => t("Too large"),
         _ => word.as_str(),
     }
     .to_owned();
@@ -306,7 +327,7 @@ fn fit_cell(i: usize, s: &State, r: &Model, cx: &Cx) -> AnyElement {
 /// picker, as the row does. Before the version is known it is the chevron alone.
 fn version_menu(i: usize, s: &State, r: &Model, versions: usize, cx: &Cx) -> Stateful<Div> {
     let id = r.id().to_owned();
-    let name = s.row_version(&id).map(|f| s.version_name(&id, f)).unwrap_or_default();
+    let name = s.row_version(&id).map(|f| version_words(&s.version_name(&id, f))).unwrap_or_default();
     let face = row()
         .flex_none()
         .h(px(22.))
@@ -328,7 +349,7 @@ fn version_menu(i: usize, s: &State, r: &Model, versions: usize, cx: &Cx) -> Sta
         .measure(format!("model-version-{i}"), cx);
     action(cx, ("model-version", i), face, move |s| s.open_versions(&id))
         .on_click(|_, _, cx| cx.stop_propagation())
-        .tooltip(move |_, cx| cx.new(|_| Tip(format!("{versions} versions").into())).into())
+        .tooltip(move |_, cx| cx.new(|_| Tip(tf("{0} versions", &[&versions]).into())).into())
 }
 
 fn row_button(
@@ -466,14 +487,14 @@ impl Desktop {
                 .border_1()
                 .border_color(rgb(if gpu { ACCENT } else { 0x36373b }))
                 .child(steps::status_hexagon(if gpu { GREEN } else { ICON }))
-                .child(label("Fits on GPU", 13., if gpu { INK } else { SOFT })),
+                .child(label(t("Fits on GPU"), 13., if gpu { INK } else { SOFT })),
             move |s| {
                 s.cache.insert("gpu-only".into(), json!(!gpu));
             },
         );
         let tools = row().gap(px(12.)).child(search).child(filter);
-        let header = row().gap(px(12.)).mt(px(26.)).child(label("Model", 13., SOFT).flex_1()).children(
-            [("Model fit", 145.), ("Speed", 110.), ("Size", 78.), ("", 100.)]
+        let header = row().gap(px(12.)).mt(px(26.)).child(label(t("Model"), 13., SOFT).flex_1()).children(
+            [(t("Model fit"), 145.), (t("Speed"), 110.), (t("Size"), 78.), ("", 100.)]
                 .map(|(name, w)| label(name, 13., SOFT).w(px(w)).flex_none()),
         );
         col()
@@ -489,11 +510,11 @@ impl Desktop {
                         d.child(
                             label(
                                 if gpu && s.plans.checking.is_some() {
-                                    "Checking which models fit on GPU…"
+                                    t("Checking which models fit on GPU…")
                                 } else if s.tab() == ServerTab::Downloads && s.field("search").is_empty() && !gpu {
-                                    "No downloads in progress."
+                                    t("No downloads in progress.")
                                 } else {
-                                    "No model matches."
+                                    t("No model matches.")
                                 },
                                 14.,
                                 DIM,
@@ -510,13 +531,13 @@ impl Desktop {
     fn model_speed_cell(&self, i: usize, r: &Model, size: f64, cx: &Cx) -> Div {
         let s = &self.s;
         let mut rate = col().measure(format!("model-speed-{i}"), cx).flex_none().whitespace_nowrap().w(px(110.));
-        if let Some((file, t)) = r.active {
+        if let Some((file, transfer)) = r.active {
             let pausing = s.transfers.pausing.contains(file);
-            let content = if pausing { "Pausing…".to_owned() } else { progress(t) };
+            let content = if pausing { t("Pausing…").to_owned() } else { progress(transfer) };
             return rate.child(
                 row()
                     .gap(px(4.))
-                    .when(!pausing && t["state"] == "verifying", |d| d.child(steps::spinner()))
+                    .when(!pausing && transfer["state"] == "verifying", |d| d.child(steps::spinner()))
                     .child(label(content, 14., SOFT).line_height(px(21.7))),
             );
         }
@@ -559,16 +580,16 @@ impl Desktop {
         let id = r.id();
         let mut acts =
             row().measure(format!("model-actions-{i}"), cx).justify_end().flex_none().gap(px(3.)).min_w(px(100.));
-        if let Some((file, t)) = r.active
+        if let Some((file, transfer)) = r.active
             && !r.loaded
         {
             if !s.transfers.pausing.contains(file) {
-                if t["state"] == "running" {
+                if transfer["state"] == "running" {
                     let pause = file.to_owned();
-                    acts = acts.child(row_button(cx, i, "pause", "pause", "Pause", move |s| s.pause_pack(&pause)));
+                    acts = acts.child(row_button(cx, i, "pause", "pause", t("Pause"), move |s| s.pause_pack(&pause)));
                 }
                 let cancel = file.to_owned();
-                acts = acts.child(row_button(cx, i, "cancel", "x", "Cancel the download", move |s| {
+                acts = acts.child(row_button(cx, i, "cancel", "x", t("Cancel the download"), move |s| {
                     s.ask_cancel_pack(&cancel)
                 }));
             }
@@ -581,17 +602,17 @@ impl Desktop {
                     i,
                     "bench",
                     "bench",
-                    format!("Benchmark {}", r.name()),
+                    tf("Benchmark {0}", &[&r.name()]),
                     State::open_benchmark,
                 ));
             } else if r.catalog.is_some() {
                 let pack = p.clone();
-                acts = acts.child(row_button(cx, i, "use", "use", "Use this model", move |s| s.use_pack(&pack)));
+                acts = acts.child(row_button(cx, i, "use", "use", t("Use this model"), move |s| s.use_pack(&pack)));
             }
             if !id.is_empty() {
                 let model = id.to_owned();
                 acts =
-                    acts.child(row_button(cx, i, "gear", "sliders", format!("Settings for {}", r.name()), move |s| {
+                    acts.child(row_button(cx, i, "gear", "sliders", tf("Settings for {0}", &[&r.name()]), move |s| {
                         s.open_model(&model)
                     }));
             }
@@ -600,11 +621,11 @@ impl Desktop {
             let resume = r.paused.map(|p| text(&p["file"]).to_owned());
             let many = resume.is_none() && s.version_count(id) > 1;
             let (symbol, title) = if resume.is_some() {
-                ("play", "Resume".to_owned())
+                ("play", t("Resume").to_owned())
             } else if many {
-                ("down", "Pick a version".to_owned())
+                ("down", t("Pick a version").to_owned())
             } else {
-                ("down", format!("Get {}", r.name()))
+                ("down", tf("Get {0}", &[&r.name()]))
             };
             if s.transfers.starting.contains(id) {
                 acts = acts.child(
@@ -620,12 +641,12 @@ impl Desktop {
                 }));
             }
         } else if r.paused.is_none() {
-            acts = acts.child(label("Not published", 13., DIM).line_height(px(20.15)));
+            acts = acts.child(label(t("Not published"), 13., DIM).line_height(px(20.15)));
         }
         if let Some(p) = r.paused {
             let file = text(&p["file"]).to_owned();
-            acts =
-                acts.child(row_button(cx, i, "cancel", "x", "Cancel the download", move |s| s.ask_cancel_pack(&file)));
+            acts = acts
+                .child(row_button(cx, i, "cancel", "x", t("Cancel the download"), move |s| s.ask_cancel_pack(&file)));
         }
         acts
     }
@@ -640,7 +661,8 @@ impl Desktop {
         let detail = if let Some(m) = r.catalog
             && wide
         {
-            format!("{} · up to {}", inputs(&m["input"]).replace(" and ", " & "), context(number(&m["maxContext"])))
+            let limit = context(number(&m["maxContext"]));
+            tf("{0} · up to {1}", &[&inputs(&m["input"]).replace(" and ", " & "), &limit])
         } else {
             r.details(s.name(), size)
         };
@@ -669,7 +691,7 @@ impl Desktop {
                     .min_w_0()
                     .when(r.loaded, |d| {
                         d.child(
-                            action(cx, ("running-model", i), label("Running", 13., GREEN), |s| {
+                            action(cx, ("running-model", i), label(t("Running"), 13., GREEN), |s| {
                                 s.open_tab(ServerTab::Overview)
                             })
                             .on_click(|_, _, cx| cx.stop_propagation()),
@@ -722,10 +744,10 @@ impl Desktop {
         } else {
             body.child(main.child(controls)).child(metrics)
         };
-        if let Some((_, t)) = r.active
-            && number(&t["total"]) > 0.
+        if let Some((_, transfer)) = r.active
+            && number(&transfer["total"]) > 0.
         {
-            body = body.child(pages::meter(number(&t["done"]) / number(&t["total"]), ACCENT));
+            body = body.child(pages::meter(number(&transfer["done"]) / number(&transfer["total"]), ACCENT));
         }
         if versions > 1 {
             let model = id.to_owned();

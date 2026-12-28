@@ -1,4 +1,8 @@
-use crate::{entry::config, state::*};
+use crate::{
+    entry::config,
+    i18n::{t, tf},
+    state::*,
+};
 use basalt_common::packs;
 use serde_json::{Value as V, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -132,11 +136,11 @@ pub fn verdict(v: &V) -> String {
     let m = &v["memory"];
     let ctx = context(number(&m["context"]));
     match text(&m["verdict"]) {
-        "fits" => format!("Fits · {ctx} context"),
-        "ram" if packs::reads_ssd(v) => format!("Reads from SSD · {ctx} context"),
-        "ram" => format!("Experts in RAM · {ctx} context"),
-        "no" => "Doesn’t fit".into(),
-        _ => "No fit preview".into(),
+        "fits" => tf("Fits · {0} context", &[&ctx]),
+        "ram" if packs::reads_ssd(v) => tf("Reads from SSD · {0} context", &[&ctx]),
+        "ram" => tf("Experts in RAM · {0} context", &[&ctx]),
+        "no" => t("Doesn’t fit").into(),
+        _ => t("No fit preview").into(),
     }
 }
 /// A running process may still own some of the memory a restart would release.
@@ -185,9 +189,9 @@ pub fn restart_warning(plan: &V) -> Option<&'static str> {
         && host["available"].is_number()
         && number(&host["total"]) > number(&host["available"]);
     match (gpu, ram) {
-        (true, true) => Some("The estimate cannot count the VRAM and RAM the running engine may release."),
-        (true, false) => Some("The estimate cannot count the VRAM the running engine may release."),
-        (false, true) => Some("The estimate uses currently free RAM, before the running engine stops."),
+        (true, true) => Some(t("The estimate cannot count the VRAM and RAM the running engine may release.")),
+        (true, false) => Some(t("The estimate cannot count the VRAM the running engine may release.")),
+        (false, true) => Some(t("The estimate uses currently free RAM, before the running engine stops.")),
         _ => None,
     }
 }

@@ -1,4 +1,7 @@
-use crate::state::*;
+use crate::{
+    i18n::{t, tf},
+    state::*,
+};
 use basalt_common::packs;
 use serde_json::{Value as V, json};
 use std::collections::{BTreeMap, HashSet};
@@ -14,11 +17,11 @@ pub struct Transfers {
 }
 pub fn progress(v: &V) -> String {
     if v["state"] == "verifying" {
-        return "Checking".into();
+        return t("Checking").into();
     }
     let total = number(&v["total"]);
     if total <= 0. {
-        return "Starting download".into();
+        return t("Starting download").into();
     }
     let percent = (100. * number(&v["done"]) / total).clamp(0., 100.).floor();
     let rate = number(&v["rate"]);
@@ -96,7 +99,7 @@ impl State {
                     if matches.next().is_some() {
                         s.transfers.starting.remove(&id);
                         s.error =
-                            format!("Cannot download {name}. Its repository lists multiple packs with that name.");
+                            tf("Cannot download {0}. Its repository lists multiple packs with that name.", &[&name]);
                         return;
                     }
                     first
@@ -107,11 +110,11 @@ impl State {
             let Some(name) = packs::local_name(file) else {
                 s.transfers.starting.remove(&id);
                 s.error = if resume.is_some() {
-                    "The paused pack is no longer listed in its repository.".into()
+                    t("The paused pack is no longer listed in its repository.").into()
                 } else if let Some(name) = &wanted {
-                    format!("{name} is no longer listed in its repository.")
+                    tf("{0} is no longer listed in its repository.", &[&name])
                 } else {
-                    format!("{id} has no pack to download yet.")
+                    tf("{0} has no pack to download yet.", &[&id])
                 };
                 return;
             };
@@ -174,7 +177,7 @@ impl State {
         };
         let file = text(&target["file"]);
         if target["dirs"] != self.models["dirs"] || target["active"] != self.transfers.active.contains_key(file) {
-            self.notice = "The download changed. Check its current status before cancelling.".into();
+            self.notice = t("The download changed. Check its current status before cancelling.").into();
             return;
         }
         if target["active"] == true {

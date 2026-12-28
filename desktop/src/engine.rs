@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf};
 use crate::state::*;
 use serde_json::{Value as V, json};
 
@@ -113,19 +114,19 @@ pub fn download_fraction(job: &V) -> Option<f64> {
 }
 pub fn job_label(job: &V) -> String {
     if let Some(fraction) = download_fraction(job) {
-        return format!("Downloading {}%", (100. * fraction).floor());
+        return tf("Downloading {0}%", &[&(100. * fraction).floor()]);
     }
     match text(&job["step"]) {
-        "download" => "Downloading",
-        "python" => "Setting up Python",
-        "unpack" => "Unpacking",
-        "check" if job["kind"] == "switch" => "Checking the configuration",
-        "check" => "Checking the release",
-        "stop" => "Stopping the engine",
-        "swap" => "Switching versions",
-        "start" => "Starting the engine",
-        "health" => "Waiting for the engine",
-        _ => "Working",
+        "download" => t("Downloading"),
+        "python" => t("Setting up Python"),
+        "unpack" => t("Unpacking"),
+        "check" if job["kind"] == "switch" => t("Checking the configuration"),
+        "check" => t("Checking the release"),
+        "stop" => t("Stopping the engine"),
+        "swap" => t("Switching versions"),
+        "start" => t("Starting the engine"),
+        "health" => t("Waiting for the engine"),
+        _ => t("Working"),
     }
     .into()
 }
@@ -144,7 +145,7 @@ impl State {
         if let Some(id) = id
             && !self.model_action_available(op, id)
         {
-            self.notice = "The model changed. Check its current state before continuing.".into();
+            self.notice = t("The model changed. Check its current state before continuing.").into();
             return;
         }
         if op == "start"
@@ -203,7 +204,7 @@ impl State {
             None => matches!(op, "stop" | "restart") || target["model"] == self.model(),
         };
         if self.switching() || target["state"] != self.server["state"] || !valid {
-            self.notice = "The engine changed. Check its current state before continuing.".into();
+            self.notice = t("The engine changed. Check its current state before continuing.").into();
             return;
         }
         if op == "restart" {
@@ -222,28 +223,29 @@ impl State {
         let fit = self.data("fit-version");
         if fit["kind"] == "unreadable" {
             let keys = list(&fit["keys"]).iter().map(text).collect::<Vec<_>>().join(", ");
-            return format!(
-                "{tag} cannot read {keys} in your config. Keep a copy without them for {tag}? Your config stays as it is."
+            return tf(
+                "{0} cannot read {1} in your config. Keep a copy without them for {0}? Your config stays as it is.",
+                &[&tag, &keys],
             );
         }
         let mut notes = vec![];
         if fit["kind"] == "migrate" {
-            notes.push(format!(
-                "The migration tool moves your config from v{} to v{} and keeps the current file.",
-                fit["from"], fit["to"]
+            notes.push(tf(
+                "The migration tool moves your config from v{0} to v{1} and keeps the current file.",
+                &[&fit["from"], &fit["to"]],
             ));
         }
         if !list(&self.engine["installed"]).iter().any(|v| v["tag"] == tag) {
             if self.server["state"] != "running" && notes.is_empty() {
-                return "Basalt will download it and switch back if startup fails.".into();
+                return t("Basalt will download it and switch back if startup fails.").into();
             }
-            notes.push("The Manager will download this version.".into());
+            notes.push(t("The Manager will download this version.").into());
         }
         if self.server["state"] == "running" {
-            notes.push("The engine will restart.".into());
+            notes.push(t("The engine will restart.").into());
         }
-        notes.push("If startup fails, Basalt will switch back.".into());
-        notes.join(" ")
+        notes.push(t("If startup fails, Basalt will switch back.").into());
+        notes.join(if crate::i18n::lang() == crate::i18n::Lang::Zh { "" } else { " " })
     }
     pub fn previous_engine(&mut self) {
         if self.switching() || self.engine["previous"].as_str().is_none_or(str::is_empty) {

@@ -1,4 +1,5 @@
 use super::{rows, shell::*, *};
+use basalt_desktop::i18n::{t, tf, tm};
 use std::rc::Rc;
 impl Desktop {
     pub fn picker_view(&self, mode: &str, window: &Window, cx: &Cx) -> Div {
@@ -24,7 +25,7 @@ impl Desktop {
             .gap(px(2.))
             .flex_none();
         for (key, title, i) in
-            [("home", "Home", "home"), ("models", "Models folder", "cube"), ("downloads", "Downloads", "dl")]
+            [("home", t("Home"), "home"), ("models", t("Models folder"), "cube"), ("downloads", t("Downloads"), "dl")]
         {
             if let Some(path) = places[key].as_str() {
                 let path = path.to_owned();
@@ -37,7 +38,7 @@ impl Desktop {
             }
         }
         if !list(&places["disks"]).is_empty() {
-            shortcuts = shortcuts.child(label("Disks", 12., MUTED).mt(px(12.)).ml(px(8.)).mb(px(4.)));
+            shortcuts = shortcuts.child(label(t("Disks"), 12., MUTED).mt(px(12.)).ml(px(8.)).mb(px(4.)));
         }
         for (i, disk) in list(&places["disks"]).iter().enumerate() {
             let Some(mount) = disk["mount"].as_str().filter(|m| !m.is_empty()) else { continue };
@@ -55,7 +56,7 @@ impl Desktop {
                     .child(icon("disk"))
                     .child(label(name, 14., SOFT).min_w_0().flex_1().truncate())
                     .when_some(disk["free_bytes"].as_f64(), |d, n| {
-                        d.child(label(format!("{} free", bytes(n)), 12., MUTED).flex_none())
+                        d.child(label(tf("{0} free", &[&bytes(n)]), 12., MUTED).flex_none())
                     })
                     .when(listing["path"] == path, |d| d.bg(rgb(0x1e1f23)))
                     .flex_none()
@@ -67,7 +68,8 @@ impl Desktop {
             && places["home"].as_str().is_some_and(|p| p.starts_with('/'))
             && !list(&places["disks"]).iter().any(|d| d["mount"] == "/")
         {
-            shortcuts = shortcuts.child(action(cx, "root-folder", control("disk", "System"), |s| s.browse("/".into())));
+            shortcuts =
+                shortcuts.child(action(cx, "root-folder", control("disk", t("System")), |s| s.browse("/".into())));
         }
         let parent = text(&listing["parent"]).to_owned();
         // The rows are worked out once per state change and kept; a hover only moves the
@@ -158,13 +160,13 @@ impl Desktop {
                 d.child(
                     label(
                         if !s.error.is_empty() {
-                            s.error.clone()
+                            tm(&s.error).into_owned()
                         } else if slow || listing.is_null() {
-                            "Opening folder…".into()
+                            t("Opening folder…").into()
                         } else if !s.field("filter").is_empty() {
-                            "No matching files or folders".into()
+                            t("No matching files or folders").into()
                         } else {
-                            "No items".into()
+                            t("No items").into()
                         },
                         14.,
                         if s.error.is_empty() { MUTED } else { RED },
@@ -190,38 +192,38 @@ impl Desktop {
                 .map(|e| number(&e["size"]))
                 .sum();
             if count == 0 && pack {
-                "Pick a .basalt file".into()
+                t("Pick a .basalt file").into()
             } else if count == 0 {
-                "Pick files".into()
+                t("Pick files").into()
             } else {
-                format!("{count} selected · {}", attachments::size(size))
+                tf("{0} selected · {1}", &[&count, &attachments::size(size)])
             }
         } else if listing["writable"] == false {
-            "Read only".into()
+            t("Read only").into()
         } else if let Some(free) = listing["free_bytes"].as_f64() {
-            format!("{} free", bytes(free))
+            tf("{0} free", &[&bytes(free)])
         } else {
             String::new()
         };
-        let title = if pack {
-            "Add model"
+        let (accept, title) = if pack {
+            ("Add model", t("Add model"))
         } else if attach {
-            "Attach"
+            ("Attach", t("Attach"))
         } else {
-            "Use this folder"
+            ("Use this folder", t("Use this folder"))
         };
         let heading = match mode {
-            "server-pack" => "Add a model file",
-            "server-folder" => "Models folder",
-            "attach" => "Pick files to attach",
-            _ => "Pick a folder to work in",
+            "server-pack" => t("Add a model file"),
+            "server-folder" => t("Models folder"),
+            "attach" => t("Pick files to attach"),
+            _ => t("Pick a folder to work in"),
         };
         // this computer is "this Mac" or "this PC", never its network name; a remote machine is called by its name
         let kind = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
         let there = if (pack || server) && s.machine["kind"] != "local" { Some(s.name().to_owned()) } else { None };
         let location = match &there {
-            Some(name) => format!("On {name}"),
-            None => format!("On this {kind}"),
+            Some(name) => tf("On {0}", &[name]),
+            None => tf("On this {0}", &[&kind]),
         };
         let cancel = |s: &mut State| {
             s.modal = None;
@@ -236,9 +238,9 @@ impl Desktop {
             .child(dialog_heading(heading))
             .child(label(location, 13., MUTED))
             .child(div().flex_1())
-            .child(icon_button(cx, "close-modal", "x", "Close", cancel));
+            .child(icon_button(cx, "close-modal", "x", t("Close"), cancel));
         let crumbs = list(&listing["crumbs"]);
-        let root = there.clone().unwrap_or_else(|| format!("This {kind}"));
+        let root = there.clone().unwrap_or_else(|| tf("This {0}", &[&kind]));
         let bar = row()
             .flex_none()
             .h(px(52.))
@@ -247,11 +249,15 @@ impl Desktop {
             .gap(px(6.))
             .when(parent.is_empty(), |d| d.child(row().size(px(32.)).justify_center().opacity(0.45).child(icon("up"))))
             .when(!parent.is_empty(), |d| {
-                d.child(icon_button(cx, "up-dir", "up", "Up one folder", move |s| s.browse(parent.clone())))
+                d.child(icon_button(cx, "up-dir", "up", t("Up one folder"), move |s| s.browse(parent.clone())))
             })
             .when(s.picks.editing_path || listing.is_null(), |d| {
-                d.child(div().flex_1().min_w_0().child(self.field("path").py(px(4.))))
-                    .child(button(cx, "Go", |s| s.browse(s.field("path").to_owned())))
+                d.child(div().flex_1().min_w_0().child(self.field("path").py(px(4.)))).child(action(
+                    cx,
+                    "Go",
+                    control("", t("Go")).border_1().border_color(rgb(0x333539)),
+                    |s| s.browse(s.field("path").to_owned()),
+                ))
             })
             .when(!s.picks.editing_path && !listing.is_null(), |d| {
                 d.child(row().id("crumbs").flex_1().min_w_0().overflow_x_scroll().children(
@@ -323,7 +329,7 @@ impl Desktop {
                 },
             ))
             .child(action(cx, "Cancel", dialog_cancel(), cancel))
-            .when(ready, |d| d.child(action(cx, title, dialog_accept(title), State::confirm_picker)))
+            .when(ready, |d| d.child(action(cx, accept, dialog_accept(title), State::confirm_picker)))
             .when(!ready, |d| d.child(dialog_disabled(title)));
         dialog_layer(
             dialog_frame(760.)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::t;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use curve25519_dalek::{
     constants::RISTRETTO_BASEPOINT_POINT as G,
@@ -18,7 +19,7 @@ impl Exchange {
         let code = code.replace([' ', '.', '-'], "").to_ascii_uppercase();
         ensure!(
             code.len() == 9 && code.chars().all(|c| "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains(c)),
-            "Check the nine-character pairing code."
+            t("Check the nine-character pairing code.")
         );
         let password = Scalar::from_bytes_mod_order_wide(&Sha512::digest(format!("{LABEL} w{code}")).into());
         let m = RistrettoPoint::from_uniform_bytes(&Sha512::digest(format!("{LABEL} M")).into());
@@ -26,11 +27,11 @@ impl Exchange {
         Ok(Self { secret, password, message })
     }
     fn finish(self, y: &[u8], fp: &[u8], proof: &[u8]) -> Result<Vec<u8>> {
-        ensure!(fp.len() == 32, "Invalid certificate fingerprint.");
-        let point = CompressedRistretto::from_slice(y)?.decompress().context("Invalid Manager response.")?;
+        ensure!(fp.len() == 32, t("Invalid certificate fingerprint."));
+        let point = CompressedRistretto::from_slice(y)?.decompress().context(t("Invalid Manager response."))?;
         let n = RistrettoPoint::from_uniform_bytes(&Sha512::digest(format!("{LABEL} N")).into());
         let shared = (point - n * self.password) * self.secret;
-        ensure!(shared != RistrettoPoint::default(), "Invalid pairing key.");
+        ensure!(shared != RistrettoPoint::default(), t("Invalid pairing key."));
         let key = Sha512::new()
             .chain_update(format!("{LABEL} key"))
             .chain_update(self.message)
@@ -45,7 +46,7 @@ impl Exchange {
             m
         };
         mac(b"server").verify_slice(proof).map_err(|_| {
-            anyhow::anyhow!("The pairing code or machine certificate did not match. Check the code on the machine.")
+            anyhow::anyhow!(t("The pairing code or machine certificate did not match. Check the code on the machine."))
         })?;
         Ok(mac(b"client").finalize().into_bytes().to_vec())
     }

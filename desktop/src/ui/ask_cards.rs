@@ -2,7 +2,10 @@
 //! go ahead with. They take the keyboard when the message box is empty; what is typed goes to the message box, which is
 //! where an answer in one's own words belongs.
 use super::{shell::*, *};
-use basalt_desktop::asking::{Mode, questions};
+use basalt_desktop::{
+    asking::{Mode, questions},
+    i18n::{t, tf},
+};
 
 const ANSWER: u32 = 0xe9eaec;
 
@@ -11,9 +14,9 @@ fn heading(symbol: &'static str, title: &'static str, open: usize) -> Div {
         .gap(px(8.))
         .child(icon(symbol))
         .child(label(title, 14., FG).font_family("BasaltSemibold"))
-        .when(open > 1, |d| d.child(label(format!("1 of {open}"), 13., SOFT)))
+        .when(open > 1, |d| d.child(label(tf("1 of {0}", &[&open]), 13., SOFT)))
         .child(div().flex_1())
-        .child(label("Waiting for you", 13., WARN))
+        .child(label(t("Waiting for you"), 13., WARN))
 }
 
 impl Desktop {
@@ -59,7 +62,7 @@ impl Desktop {
                 .debug_selector(move || format!("answer-{i}"));
             if several { choice.aria_toggled(ticked.into()) } else { choice }
         });
-        let body = col().child(heading("ask", "Has a question", open)).child(
+        let body = col().child(heading("ask", t("Has a question"), open)).child(
             scroll("question")
                 .flex_initial()
                 .max_h(px(300.))
@@ -70,15 +73,15 @@ impl Desktop {
         );
         if a.sending() {
             let ready = !self.s.chat_model().is_empty();
-            body.child(label(if ready { "Sending" } else { "Sends when the model is ready" }, 13., SOFT))
+            body.child(label(if ready { t("Sending") } else { t("Sends when the model is ready") }, 13., SOFT))
         } else if several {
             body.child(
                 row()
                     .gap(px(10.))
                     .child(if a.ticked.is_empty() {
-                        label("Pick one or more", 13., SOFT)
+                        label(t("Pick one or more"), 13., SOFT)
                     } else {
-                        div().child(button(cx, "Send", State::send_answer))
+                        div().child(button(cx, t("Send"), State::send_answer))
                     })
                     .h(px(32.)),
             )
@@ -90,16 +93,16 @@ impl Desktop {
         let keys = self.s.chat.asking.keys;
         let at = self.s.chat.asking.at.min(1);
         let next = match self.s.mode_after_plan() {
-            Mode::Auto => "Edits and commands will run without asking.",
-            _ => "Edits and commands will wait for your OK.",
+            Mode::Auto => t("Edits and commands will run without asking."),
+            _ => t("Edits and commands will wait for your OK."),
         };
         let choice = |i: usize, title: &'static str, f: fn(&mut State)| {
             button(cx, title, f).when(keys && at == i, |d| d.bg(rgb(HOVER))).debug_selector(move || title.into())
         };
-        col().child(heading("plan", "Plan ready", 1)).child(label(next, 13., SOFT)).child(
-            row().gap(px(6.)).flex_wrap().child(choice(0, "Go ahead", State::go_ahead)).child(choice(
+        col().child(heading("plan", t("Plan ready"), 1)).child(label(next, 13., SOFT)).child(
+            row().gap(px(6.)).flex_wrap().child(choice(0, t("Go ahead"), State::go_ahead)).child(choice(
                 1,
-                "Keep planning",
+                t("Keep planning"),
                 State::keep_planning,
             )),
         )

@@ -1,7 +1,12 @@
 //! A file the model is still writing: its name, how long it is, and its end as it grows. A drawing shows what of it is
 //! drawn so far. Nothing of this is on the disk: the call that writes the file runs once it is whole and allowed.
 use super::{file_image::SvgTarget, shell::*, *};
-use basalt_desktop::{chat::Conversation, highlight::Lexer, svg};
+use basalt_desktop::{
+    chat::Conversation,
+    highlight::Lexer,
+    i18n::{t, tf},
+    svg,
+};
 use std::{cell::RefCell, time::Duration};
 
 /// A call that is over sooner shows no file: a box that opens and closes at once only flickers.
@@ -195,7 +200,7 @@ impl Desktop {
     /// already how the reply stands.
     pub(super) fn writing_view(&self, width: f32, told: bool, cx: &Cx) -> Div {
         let calls = calls(&self.s.chat);
-        let does = || row().gap(px(8.)).child(steps::spinner()).child(label("Writing", 13., SOFT));
+        let does = || row().gap(px(8.)).child(steps::spinner()).child(label(t("Writing"), 13., SOFT));
         let mut d = col().w_full().min_w_0().flex_none().gap(px(8.)).measure("writing", cx);
         d = d.when(!told, |d| d.child(does()));
         let Some((last, before)) = calls.split_last() else { return d };
@@ -272,7 +277,7 @@ fn draws(call: &V) -> bool {
     !edits(call) && svg::is_svg(text(&call["path"]))
 }
 fn count(lines: usize) -> String {
-    format!("{lines} line{}", if lines == 1 { "" } else { "s" })
+    tf(if lines == 1 { "{0} line" } else { "{0} lines" }, &[&lines])
 }
 /// The ground of the open file.
 fn sheet() -> Div {

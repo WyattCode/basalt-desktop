@@ -2,7 +2,10 @@
 //! read-only report keeps the larger bars and KV table.
 use super::{fields_view::*, shell::*, *};
 use basalt_common::packs;
-use basalt_desktop::fit::{card_name, context, memory_size, restart_warning};
+use basalt_desktop::{
+    fit::{card_name, context, memory_size, restart_warning},
+    i18n::{t, tf, tm},
+};
 const GIB: f64 = 1073741824.;
 const COLORS: [u32; 7] = [0x3a3c42, 0x8b8f99, 0x5b8def, 0x55585f, 0xe07a3f, 0x2b2d32, 0xa58bd6];
 const KINDS: [&str; 7] = ["In use", "Model", "KV cache", "Workspace", "Experts", "Kept free", "N-gram table"];
@@ -45,23 +48,23 @@ fn devices(a: &V, edit: bool) -> Vec<Device> {
         let experts = if expert_share == 0 {
             String::new()
         } else {
-            format!("{} {expert_share}%", if copies { "Expert copies" } else { "Experts" })
+            format!("{} {expert_share}%", if copies { t("Expert copies") } else { t("Experts") })
         };
         let mut name = card_name(a, c);
         let short = format!("{} · {}", c["visible"], name.trim_start_matches("RTX "));
         if edit {
             name = format!("{} · {name}", c["visible"])
         } else if !many && c["role"] == "peer" {
-            name.push_str(", beside the main card")
+            name.push_str(t(", beside the main card"))
         }
         let used = if edit && many {
             format!("{:.1} / {} GB", used / GIB, (total / GIB).round())
         } else if edit {
-            format!("{:.1} GB of {} GB", used / GIB, (total / GIB).round())
+            tf("{0} GB of {1} GB", &[&format!("{:.1}", used / GIB), &(total / GIB).round()])
         } else if used + reserve > free {
-            format!("over by {}", memory_size(used + reserve - free))
+            tf("over by {0}", &[&memory_size(used + reserve - free)])
         } else {
-            format!("{} of {}", memory_size(used), memory_size(total))
+            tf("{0} of {1}", &[&memory_size(used), &memory_size(total)])
         };
         devices.push(Device {
             name,
@@ -70,12 +73,12 @@ fn devices(a: &V, edit: bool) -> Vec<Device> {
             total,
             reclaimed: number(&c["reclaimed"]),
             parts: parts([
-                segment(0, total - free, if edit { "Other apps" } else { "In use" }),
-                segment(1, number(&c["weights"]), "Model"),
+                segment(0, total - free, if edit { t("Other apps") } else { t("In use") }),
+                segment(1, number(&c["weights"]), t("Model")),
                 segment(2, number(&c["kv"]["bytes"]), "KV"),
-                segment(3, if work < 0.05 * GIB { 0. } else { work }, "Workspace"),
+                segment(3, if work < 0.05 * GIB { 0. } else { work }, t("Workspace")),
                 (4, number(&c["experts"]["bytes"]), experts),
-                segment(5, reserve, "Kept free"),
+                segment(5, reserve, t("Kept free")),
             ]),
         });
     }
@@ -86,22 +89,22 @@ fn devices(a: &V, edit: bool) -> Vec<Device> {
     let free = number(&h["available"]);
     if n > 0. {
         let used = if edit && many {
-            format!("{:.1} GB needed", n / GIB)
+            tf("{0} GB needed", &[&format!("{:.1}", n / GIB)])
         } else if edit {
-            format!("needs {:.1} GB · {} GB free", n / GIB, (free / GIB).round())
+            tf("needs {0} GB · {1} GB free", &[&format!("{:.1}", n / GIB), &(free / GIB).round()])
         } else {
-            format!("needs {} · {} free", memory_size(n), memory_size(free))
+            tf("needs {0} · {1} free", &[&memory_size(n), &memory_size(free)])
         };
         devices.push(Device {
-            name: "System RAM".into(),
+            name: t("System RAM").into(),
             short: "RAM".into(),
             used,
             total: n.max(free),
             reclaimed: 0.,
             parts: parts([
-                segment(4, experts, if number(&h["experts"]) > 0. { "Experts" } else { "Expert copy" }),
-                segment(6, number(&h["ple"]), "N-gram table"),
-                segment(3, number(&h["pinned"]), "Buffers"),
+                segment(4, experts, if number(&h["experts"]) > 0. { t("Experts") } else { t("Expert copy") }),
+                segment(6, number(&h["ple"]), t("N-gram table")),
+                segment(3, number(&h["pinned"]), t("Buffers")),
             ]),
         });
     }
@@ -133,7 +136,7 @@ fn meter(d: &Device, edit: bool, many: bool) -> Div {
                 segment.into_any_element()
             } else {
                 let hint =
-                    SharedString::from(if p.label.is_empty() { "Experts 0%".to_owned() } else { p.label.clone() });
+                    SharedString::from(if p.label.is_empty() { t("Experts 0%").to_owned() } else { p.label.clone() });
                 segment
                     .id(SharedString::from(format!("fit-{}-{}", d.short, p.kind)))
                     .tooltip(move |_, cx| cx.new(|_| Tip(hint.clone())).into())
@@ -158,7 +161,7 @@ fn shared_legend(devices: &[Device], edit: bool) -> Div {
             .into_iter()
             .enumerate()
             .filter(|(kind, _)| devices.iter().any(|d| d.parts.iter().any(|p| p.kind == *kind && !p.label.is_empty())))
-            .map(|(i, word)| (i, if edit && i == 0 { "Other apps".into() } else { word.into() })),
+            .map(|(i, word)| (i, if edit && i == 0 { t("Other apps").into() } else { t(word).into() })),
         edit,
     )
 }
@@ -186,7 +189,7 @@ fn full_row(d: &Device, edit: bool, many: bool, first: bool, cx: &Cx) -> Div {
                     .when(first, |v| v.measure(if edit { "ms-legend" } else { "fit-legend" }, cx)),
             )
         })
-        .when(edit && d.reclaimed > 0., |v| v.child(word(format!("{} reclaimed", memory_size(d.reclaimed)), 12., DIM)))
+        .when(edit && d.reclaimed > 0., |v| v.child(word(tf("{0} reclaimed", &[&memory_size(d.reclaimed)]), 12., DIM)))
 }
 fn compact_rows(devices: &[Device], cx: &Cx) -> Div {
     col().gap(px(9.)).flex_none().children(devices.iter().enumerate().map(|(i, d)| {
@@ -197,7 +200,12 @@ fn compact_rows(devices: &[Device], cx: &Cx) -> Div {
             .gap(px(12.))
             .flex_none()
             .when(d.short == "RAM", |v| v.mt(px(6.)))
-            .child(word(d.short.clone(), 13., FG).w(px(96.)).flex_none().truncate())
+            .child(
+                word(if d.short == "RAM" { t("RAM").to_owned() } else { d.short.clone() }, 13., FG)
+                    .w(px(96.))
+                    .flex_none()
+                    .truncate(),
+            )
             .child(meter(d, true, true).flex_1().min_w_0().when(i == 0, |v| v.measure("ms-bar", cx)))
             .child(word(d.used.clone(), 12.5, DIM).w(px(96.)).flex_none().text_right())
             .id(("ms-device", i))
@@ -213,7 +221,11 @@ fn experts_in_vram(m: &V) -> String {
         (100. * held / total).min(100.).round()
     };
     let (now, full) = (share("count"), share("full"));
-    if full < now { format!("{now}% in VRAM · {full}% when the context is full") } else { format!("{now}% in VRAM") }
+    if full < now {
+        tf("{0}% in VRAM · {1}% when the context is full", &[&now, &full])
+    } else {
+        tf("{0}% in VRAM", &[&now])
+    }
 }
 fn preview_verdict(a: &V) -> (&'static str, u32, String) {
     let m = &a["memory"];
@@ -226,26 +238,27 @@ fn preview_verdict(a: &V) -> (&'static str, u32, String) {
                 .fold(0., f64::max);
             let shortage =
                 if short > 0. { short } else { number(&m["host"]["total"]) - number(&m["host"]["available"]) };
-            ("Doesn't fit", RED, if shortage > 0. { format!("Short {}", memory_size(shortage)) } else { String::new() })
+            let short_by = if shortage > 0. { tf("Short {0}", &[&memory_size(shortage)]) } else { String::new() };
+            (t("Doesn't fit"), RED, short_by)
         }
         "ram" if packs::reads_ssd(a) => {
-            (model_list::READS_SSD, model_list::SPILL, model_list::experts_line(a).unwrap_or_default())
+            (t(model_list::READS_SSD), model_list::SPILL, model_list::experts_line(a).unwrap_or_default())
         }
-        "ram" => ("Experts in RAM", WARN, experts_in_vram(m)),
-        _ => ("Fits on the cards", GREEN, "All VRAM".into()),
+        "ram" => (t("Experts in RAM"), WARN, experts_in_vram(m)),
+        _ => (t("Fits on the cards"), GREEN, t("All VRAM").into()),
     }
 }
 fn empty(plan: &V, loading: bool, cx: &Cx) -> Div {
     let update = !plan["update"].is_null() && plan["update"] != false;
     let raw = text(&plan["error"]);
     let (title, detail) = if update {
-        ("Fit preview", "Needs a newer version".into())
+        (t("Fit preview"), t("Needs a newer version").into())
     } else if loading {
-        ("Measuring on your hardware", String::new())
+        (t("Measuring on your hardware"), String::new())
     } else if !raw.is_empty() {
-        ("Can't start like this", refusal(raw))
+        (t("Can't start like this"), refusal(raw))
     } else {
-        ("No fit preview", text(&plan["reason"]).to_owned())
+        (t("No fit preview"), tm(text(&plan["reason"])).into_owned())
     };
     let mut d = col()
         .flex_1()
@@ -258,7 +271,7 @@ fn empty(plan: &V, loading: bool, cx: &Cx) -> Div {
         .when(!loading || update, |v| v.child(steps::outline_hexagon(24., 26.)))
         .child(word(title, 18., FG).font_family("BasaltSemibold").mt(px(8.)).measure("ms-empty", cx));
     if !detail.is_empty() {
-        let full = SharedString::from(raw.to_owned());
+        let full = SharedString::from(tm(raw).into_owned());
         d = d.child(
             label(detail, 14., SOFT)
                 .max_w(px(340.))
@@ -267,7 +280,7 @@ fn empty(plan: &V, loading: bool, cx: &Cx) -> Div {
         );
     }
     d.when(update, |v| {
-        v.child(action(cx, "ms-update", div().mt(px(10.)).child(settings_view::face("Update")), |s| {
+        v.child(action(cx, "ms-update", div().mt(px(10.)).child(settings_view::face(t("Update"))), |s| {
             s.open_tab(ServerTab::Versions);
             s.editor = Default::default();
             s.cache.remove("field-menu");
@@ -276,47 +289,51 @@ fn empty(plan: &V, loading: bool, cx: &Cx) -> Div {
 }
 fn refusal(error: &str) -> String {
     if error.contains("no GPU is visible") || error.contains(" GPUs are visible") || error.contains(" GPU is visible") {
-        return "Card not found".into();
+        return t("Card not found").into();
     }
     if let Some((_, v)) = error.split_once(" takes at most ")
         && let Some(n) = v.split_whitespace().next()
     {
-        return format!("Max {n} cards");
+        return tf("Max {0} cards", &[&n]);
     }
     if error.starts_with("gpu-mode ") {
         if error.contains("gpu names one card") {
-            return "Mode needs two cards".into();
+            return t("Mode needs two cards").into();
         }
         if error.contains("does not run it") {
-            return if error.starts_with("gpu-mode peer:") { "Peer not supported" } else { "Split not supported" }
-                .into();
+            return if error.starts_with("gpu-mode peer:") {
+                t("Peer not supported")
+            } else {
+                t("Split not supported")
+            }
+            .into();
         }
         if error.starts_with("gpu-mode \"") {
-            return "Mode not valid".into();
+            return t("Mode not valid").into();
         }
         if error.contains("is ") || error.contains("runs peer on") {
-            return "Card not supported".into();
+            return t("Card not supported").into();
         }
     }
     if error.starts_with("gpu-share: gpu names one card") {
-        return "Shares need two cards".into();
+        return t("Shares need two cards").into();
     }
     if error.starts_with("gpu-share \"") {
-        return "Shares not valid".into();
+        return t("Shares not valid").into();
     }
     if error.starts_with("gpu \"") || error.contains("is listed twice") {
-        return "Cards not valid".into();
+        return t("Cards not valid").into();
     }
     if error.contains("cards: set gpu-mode") {
-        return "Pick a card mode".into();
+        return t("Pick a card mode").into();
     }
     if error.starts_with("gpu ") && error.contains(" is ") {
-        return "Card not supported".into();
+        return t("Card not supported").into();
     }
     if ["not enough memory", "out of memory", "does not fit"].iter().any(|v| error.to_lowercase().contains(v)) {
-        return "Not enough memory".into();
+        return t("Not enough memory").into();
     }
-    "Engine said no".into()
+    t("Engine said no").into()
 }
 fn note(text: String) -> Div {
     label(text, 14., SOFT).flex_none()
@@ -325,13 +342,13 @@ fn note(text: String) -> Div {
 // allocation with counters from the running process in the same bar.
 fn live_summary(frame: &V) -> String {
     let engine = &frame["engine"];
-    let mut info = vec!["Running".to_owned()];
+    let mut info = vec![t("Running").to_owned()];
     if let Some(kv) = engine["kv"].as_str().filter(|k| !k.is_empty()) {
         info.push(format!("{} KV", kv.to_ascii_uppercase()));
     }
     let ctx = engine["context"].as_u64().or_else(|| engine["max_context"].as_u64());
     if let Some(n) = ctx.filter(|n| *n > 0) {
-        info.push(format!("{} token context", basalt_desktop::fit::grouped(n as f64)));
+        info.push(tf("{0} token context", &[&basalt_desktop::fit::grouped(n as f64)]));
     }
     info.join(" · ")
 }
@@ -350,18 +367,18 @@ fn live_devices(frame: &V) -> Vec<Device> {
         if kv < 0. || experts < 0. || kv + experts > used {
             (kv, experts) = (0., 0.);
         }
-        let label = if kv + experts > 0. { "Other use" } else { "In use" };
+        let label = if kv + experts > 0. { t("Other use") } else { t("In use") };
         rows.push(Device {
             name,
             short,
             total,
             reclaimed: 0.,
-            used: format!("{:.1} / {:.1} GiB used", used / GIB, total / GIB),
+            used: tf("{0} / {1} GiB used", &[&format!("{:.1}", used / GIB), &format!("{:.1}", total / GIB)]),
             parts: parts([
-                (4, experts, format!("Experts {:.1} GiB", experts / GIB)),
+                (4, experts, tf("Experts {0} GiB", &[&format!("{:.1}", experts / GIB)])),
                 (2, kv, format!("KV {:.1} GiB", kv / GIB)),
                 (0, used - kv - experts, format!("{label} {:.1} GiB", (used - kv - experts) / GIB)),
-                (3, total - used, format!("Free {:.1} GiB", (total - used) / GIB)),
+                (3, total - used, tf("Free {0} GiB", &[&format!("{:.1}", (total - used) / GIB)])),
             ]),
         });
     };
@@ -378,7 +395,7 @@ fn live_devices(frame: &V) -> Vec<Device> {
             .to_owned();
         add(name, short, &g["mem_used"], &g["mem_total"], &g["vram_parts"]);
     }
-    add("System RAM".into(), "RAM".into(), &hw["ram_used"], &hw["ram_total"], &V::Null);
+    add(t("System RAM").into(), "RAM".into(), &hw["ram_used"], &hw["ram_total"], &V::Null);
     rows
 }
 
@@ -388,7 +405,7 @@ fn live_usage(frame: &V, cx: &Cx) -> Div {
         .gap(px(12.))
         .flex_none()
         .measure("fit-live-memory", cx)
-        .when(!rows.is_empty(), |d| d.child(word("Current memory · all processes", 13., SOFT)))
+        .when(!rows.is_empty(), |d| d.child(word(t("Current memory · all processes"), 13., SOFT)))
         .children(rows.iter().enumerate().map(|(i, d)| full_row(d, false, false, i == 0, cx)))
 }
 
@@ -403,7 +420,7 @@ fn uncertain_restart(a: &V, reason: &str, cx: &Cx) -> Div {
                 .gap(px(8.))
                 .items_center()
                 .child(steps::status_hexagon(WARN))
-                .child(word("Restart estimate unavailable", 14., FG).font_family("BasaltSemibold"))
+                .child(word(t("Restart estimate unavailable"), 14., FG).font_family("BasaltSemibold"))
                 .id("fit-raw-reason")
                 .tooltip(move |_, cx| cx.new(|_| Tip(raw.clone())).into()),
         )
@@ -421,16 +438,16 @@ fn kv_rows(m: &V) -> Vec<Vec<String>> {
     };
     let all_on_cards = rows.values().any(|limits| number(&limits["fits"]) > 0.);
     let mut table = vec![{
-        let mut head = vec!["KV cache".to_owned(), "Longest context".into()];
+        let mut head = vec![t("KV cache").to_owned(), t("Longest context").into()];
         if all_on_cards {
-            head.push("All on the cards".into())
+            head.push(t("All on the cards").into())
         }
         head
     }];
     for (kv, limits) in rows {
-        let mut line = vec![kv.clone(), len(limits, "starts", "Does not start")];
+        let mut line = vec![kv.clone(), len(limits, "starts", t("Does not start"))];
         if all_on_cards {
-            line.push(len(limits, "fits", "None"))
+            line.push(len(limits, "fits", t("None")))
         }
         table.push(line)
     }
@@ -525,7 +542,7 @@ impl Desktop {
                 .child(compact_rows(&rows, cx));
             for c in cards.iter().filter(|c| number(&c["reclaimed"]) > 0.) {
                 body = body.child(word(
-                    format!("Card {} · {} reclaimed", c["visible"], memory_size(number(&c["reclaimed"]))),
+                    tf("Card {0} · {1} reclaimed", &[&c["visible"], &memory_size(number(&c["reclaimed"]))]),
                     12.,
                     DIM,
                 ))
@@ -536,7 +553,7 @@ impl Desktop {
         if m["verdict"] != "no" {
             let max = number(&m["largest_context"][text(&m["kv"])]["starts"]);
             body = body.child(
-                word(format!("Max context {}", context(max)), 14., SOFT).line_height(px(21.)).measure("ms-note", cx),
+                word(tf("Max context {0}", &[&context(max)]), 14., SOFT).line_height(px(21.)).measure("ms-note", cx),
             );
         }
         body
@@ -571,7 +588,7 @@ impl Desktop {
         }
         let (_, mut verdict, color) = model_list::fit_description(a);
         if running {
-            verdict = format!("Restart estimate · {verdict}");
+            verdict = tf("Restart estimate · {0}", &[&verdict]);
         }
         let rows = devices(a, false);
         let cards = list(&m["cards"]);
@@ -579,11 +596,11 @@ impl Desktop {
         let mut split = col().gap(px(if many { 10. } else { 16. })).flex_none().measure("fit-bars", cx);
         if many {
             let mode = if cards.iter().any(|c| c["role"] == "split") {
-                "the layers divided between them (split)"
+                t("the layers divided between them (split)")
             } else {
-                "the main card and its peers"
+                t("the main card and its peers")
             };
-            split = split.child(note(format!("{} cards, {mode}.", cards.len())));
+            split = split.child(note(tf("{0} cards, {1}.", &[&cards.len(), &mode])));
         }
         split = split.children(rows.iter().enumerate().map(|(i, d)| full_row(d, false, many, i == 0, cx)));
         if many {
@@ -591,18 +608,18 @@ impl Desktop {
         }
         let freed = rows.iter().map(|r| r.reclaimed).sum::<f64>();
         if freed > 0. {
-            split = split.child(note(format!("Counts the {} the running model frees on restart.", memory_size(freed))));
+            split = split.child(note(tf("Counts the {0} the running model frees on restart.", &[&memory_size(freed)])));
         }
         let own = s.local_pack(id).is_some_and(|p| {
             basalt_desktop::entry::config(text(&s.config["text"]))
                 .is_ok_and(|cfg| list(&cfg["models"]).iter().any(|entry| s.inventory_path(entry) == p["path"].as_str()))
         });
         let mut how = vec![if own {
-            "this model's settings".into()
+            t("this model's settings").into()
         } else if a["setup"] == true {
-            "the recommended setup".into()
+            t("the recommended setup").into()
         } else {
-            "the proposed settings".into()
+            t("the proposed settings").into()
         }];
         if let Some(kv) = a["entry"]["kv"].as_str() {
             how.push(format!("{kv} KV"));
@@ -612,15 +629,15 @@ impl Desktop {
         }
         let size = context(number(&m["context"]));
         how.push(if own || a["setup"] == true {
-            format!("{size} context")
+            tf("{0} context", &[&size])
         } else {
-            format!("{size} with {} KV", text(&m["kv"]))
+            tf("{0} with {1} KV", &[&size, &text(&m["kv"])])
         });
         if a["reduced"].is_object() {
-            how.push(format!("shortened from {} to fit with a margin", context(number(&a["reduced"]["from"]))));
+            how.push(tf("shortened from {0} to fit with a margin", &[&context(number(&a["reduced"]["from"]))]));
         }
         if a["from"] == "stub" {
-            how.push("planned from the pack's header before it is downloaded".into())
+            how.push(t("planned from the pack's header before it is downloaded").into())
         }
         let content = content
             .child(
@@ -635,10 +652,10 @@ impl Desktop {
             .child(split)
             .when(packs::reads_ssd(a), |v| {
                 let at = model_list::experts_line(a).unwrap_or_default();
-                v.child(note(format!("Experts past the cards: {at}.")).measure("fit-ssd", cx))
+                v.child(note(tf("Experts past the cards: {0}.", &[&at])).measure("fit-ssd", cx))
             })
             .child(kv_table(m).measure("fit-kv", cx))
-            .child(note(format!("Planned before a start, from {}. Nothing is loaded.", how.join(", "))));
+            .child(note(tf("Planned before a start, from {0}. Nothing is loaded.", &[&how.join(t(", "))])));
         dialog_layer(card.child(content))
     }
 }
@@ -650,13 +667,14 @@ fn layout(s: &State, a: &V) -> Option<String> {
     }
     let cards = list(&a["memory"]["cards"]).len();
     Some(match text(&a["entry"]["gpu-mode"]) {
-        mode @ ("split" | "peer") if cards > 1 => format!("{mode} across {cards} cards"),
-        _ => "one card".into(),
+        "split" if cards > 1 => tf("split across {0} cards", &[&cards]),
+        "peer" if cards > 1 => tf("peer across {0} cards", &[&cards]),
+        _ => t("one card").into(),
     })
 }
 fn why_line(a: &V) -> String {
     if let Some(reason) = a["memory"]["why"].as_str().filter(|v| !v.is_empty()) {
-        return reason.to_owned();
+        return tm(reason).into_owned();
     }
     let m = &a["memory"];
     let cards = list(&m["cards"]);
@@ -664,33 +682,31 @@ fn why_line(a: &V) -> String {
         let room = |c: &V| number(&c["free"]) - number(&c["reserve"]) - number(&c["used"]);
         if cards.iter().any(|c| c["role"] == "split") { room(x).total_cmp(&room(y)) } else { std::cmp::Ordering::Equal }
     }) else {
-        return "The model and its KV cache do not fit on these cards, however its layers are divided.".into();
+        return t("The model and its KV cache do not fit on these cards, however its layers are divided.").into();
     };
     let room = number(&c["free"]) - number(&c["reserve"]);
     let beside = number(&c["weights"]) + number(&c["runtime"]) + number(&c["vision"]) + number(&c["workspace"]);
     let name = card_name(a, c);
     if beside > room {
-        return format!(
-            "The model's weights take {}, more than the {name} has free ({}).",
-            memory_size(number(&c["weights"])),
-            memory_size(room)
+        return tf(
+            "The model's weights take {0}, more than the {1} has free ({2}).",
+            &[&memory_size(number(&c["weights"])), &name, &memory_size(room)],
         );
     }
     if number(&m["host"]["total"]) > number(&m["host"]["available"]) {
-        return format!(
-            "The experts left in RAM need {}, more than the {} of RAM free.",
-            memory_size(number(&m["host"]["total"])),
-            memory_size(number(&m["host"]["available"]))
+        return tf(
+            "The experts left in RAM need {0}, more than the {1} of RAM free.",
+            &[&memory_size(number(&m["host"]["total"])), &memory_size(number(&m["host"]["available"]))],
         );
     }
-    let asked = format!("{} context with {} KV", context(number(&m["context"])), text(&m["kv"]));
+    let asked = tf("{0} context with {1} KV", &[&context(number(&m["context"])), &text(&m["kv"])]);
     if number(&c["kv"]["full"]) > room - beside {
-        return format!(
-            "{asked} needs {} of KV cache, more than the {name} has left.",
-            memory_size(number(&c["kv"]["full"]))
+        return tf(
+            "{0} needs {1} of KV cache, more than the {2} has left.",
+            &[&asked, &memory_size(number(&c["kv"]["full"])), &name],
         );
     }
-    format!("{asked} leaves the {name} too little room for the experts it must hold.")
+    tf("{0} leaves the {1} too little room for the experts it must hold.", &[&asked, &name])
 }
 #[cfg(test)]
 mod tests {

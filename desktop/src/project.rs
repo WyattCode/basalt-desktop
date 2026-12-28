@@ -1,4 +1,7 @@
-use crate::state::*;
+use crate::{
+    i18n::{t, tf, tm},
+    state::*,
+};
 use basalt_common::attach::{IMAGE_MAX, QUESTION_MAX};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value as V, json};
@@ -10,7 +13,7 @@ pub fn join(dir: &str, name: &str) -> String {
 /// The most text one attached file may hold.
 const TEXT_MAX: usize = 256 * 1024;
 fn not_text(name: &str) -> String {
-    format!("{name} must be a text file up to {} KB or an image.", TEXT_MAX >> 10)
+    tf("{0} must be a text file up to {1} KB or an image.", &[&name, &(TEXT_MAX >> 10)])
 }
 fn attachment(v: &V) -> Result<V, String> {
     let mime = text(&v["mime"]);
@@ -20,7 +23,7 @@ fn attachment(v: &V) -> Result<V, String> {
     let size = data.len();
     if mime.starts_with("image/") {
         if size as u64 > IMAGE_MAX {
-            return Err(format!("{name} is larger than {} MB.", IMAGE_MAX >> 20));
+            return Err(tf("{0} is larger than {1} MB.", &[&name, &(IMAGE_MAX >> 20)]));
         }
         Ok(json!({"name":name,"size":size,"image":format!("data:{mime};base64,{raw}")}))
     } else {
@@ -34,7 +37,7 @@ impl State {
     /// A pasted image of any kind: the agent converts one the engine cannot read, and tells it by its bytes.
     pub fn paste_image(&mut self, data: &[u8]) {
         if data.len() as u64 > IMAGE_MAX {
-            self.error = format!("Images up to {} MB go with a question.", IMAGE_MAX >> 20);
+            self.error = tf("Images up to {0} MB go with a question.", &[&(IMAGE_MAX >> 20)]);
             return;
         }
         self.convert_image("pasted image", STANDARD.encode(data));
@@ -58,7 +61,7 @@ impl State {
             s.chat.reading_files -= 1;
             match r.and_then(|v| attachment(&v)) {
                 Ok(file) => s.add_attachment(file),
-                Err(e) => s.error = e,
+                Err(e) => s.error = tm(&e).into_owned(),
             }
         });
     }
@@ -81,7 +84,7 @@ impl State {
         }
         let held: u64 = self.chat.files.iter().map(|f| f["size"].as_u64().unwrap_or_default()).sum();
         if held + file["size"].as_u64().unwrap_or_default() > QUESTION_MAX {
-            self.error = format!("A question takes files up to {} MB together.", QUESTION_MAX >> 20);
+            self.error = tf("A question takes files up to {0} MB together.", &[&(QUESTION_MAX >> 20)]);
             return;
         }
         self.chat.files.push(file);
@@ -124,7 +127,7 @@ impl State {
         } else if let Some(body) = v["text"].as_str() {
             Ok(json!({"name":name,"size":body.len(),"text":body}))
         } else {
-            Err("No file to attach.".to_owned())
+            Err(t("No file to attach.").to_owned())
         };
         match f {
             Ok(file) => self.add_attachment(file),

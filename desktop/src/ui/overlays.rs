@@ -1,4 +1,5 @@
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tm};
 
 #[derive(Clone, PartialEq)]
 struct Toast {
@@ -55,10 +56,11 @@ impl Desktop {
         });
     }
     pub fn toast_layer(&self, window: &Window, cx: &Cx) -> Div {
-        let Some(t) = &self.notifications.visible else { return div() };
-        let prefix = if t.error { "That did not work. " } else { "" };
-        let message = format!("{prefix}{}", t.message);
-        let runs = [(prefix, "BasaltMedium", FG), (t.message.as_str(), "Geist", SOFT)]
+        let Some(toast) = &self.notifications.visible else { return div() };
+        let prefix = if toast.error { t("That did not work. ") } else { "" };
+        let said = tm(&toast.message);
+        let message = format!("{prefix}{said}");
+        let runs = [(prefix, "BasaltMedium", FG), (&*said, "Geist", SOFT)]
             .into_iter()
             .filter(|(part, _, _)| !part.is_empty())
             .map(|(part, face, color)| TextRun {

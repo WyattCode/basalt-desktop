@@ -1,6 +1,7 @@
 // Project images are untrusted documents. Decode them off the UI thread without following file references.
 use super::*;
 use ::image::{Frame, RgbaImage};
+use basalt_desktop::i18n::{t, tf, tm};
 use basalt_desktop::svg;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resvg::{tiny_skia, usvg};
@@ -101,7 +102,7 @@ fn draw(text: &str, target: SvgTarget, limits: &svg::Limits) -> anyhow::Result<(
     svg::affordable(&tree, scale, limits)?;
     let mut pixmap =
         tiny_skia::Pixmap::new((width * scale).round().max(1.) as u32, (height * scale).round().max(1.) as u32)
-            .ok_or_else(|| anyhow::anyhow!("Invalid SVG dimensions"))?;
+            .ok_or_else(|| anyhow::anyhow!(t("Invalid SVG dimensions")))?;
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     // tiny-skia produces premultiplied RGBA. GPUI samples straight BGRA for color images.
     let (w, h) = (pixmap.width(), pixmap.height());
@@ -130,9 +131,9 @@ fn decode(
         vector(std::str::from_utf8(&data)?, target, &svg::FILE)?
     } else {
         let reader = ::image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format()?;
-        let format = reader.format().ok_or_else(|| anyhow::anyhow!("Unknown image type"))?;
+        let format = reader.format().ok_or_else(|| anyhow::anyhow!(t("Unknown image type")))?;
         let (width, height) = reader.into_dimensions()?;
-        anyhow::ensure!(u64::from(width) * u64::from(height) <= PIXELS_MAX, "Image is too large");
+        anyhow::ensure!(u64::from(width) * u64::from(height) <= PIXELS_MAX, t("Image is too large"));
         let image = if let Some(kind) = ImageFormat::from_mime_type(format.to_mime_type()) {
             render(Image::from_bytes(kind, data))?
         } else {
@@ -177,7 +178,7 @@ impl Desktop {
         if let Err(error) = &result
             && self.file_image.result.is_some()
         {
-            self.s.error = format!("Could not enlarge this image. {error}");
+            self.s.error = tf("Could not enlarge this image. {0}", &[&tm(error)]);
             self.sync_toast(cx);
         } else {
             self.file_image.result = Some(result);

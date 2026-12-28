@@ -1,6 +1,9 @@
 use super::{shell::*, *};
 use Page::*;
-use basalt_desktop::groups::{Mark, Row};
+use basalt_desktop::{
+    groups::{Mark, Row},
+    i18n::{t, tf},
+};
 
 const INK: u32 = 0xe9eaec;
 const DIM: u32 = 0x84878e;
@@ -155,7 +158,6 @@ fn nav_item(name: &'static str, title: &'static str, selected: bool) -> Div {
 
 impl Desktop {
     pub(super) fn side_toggle(&self, show: bool, cx: &Cx) -> Stateful<Div> {
-        let name = if show { "Show" } else { "Hide" };
         let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let body = icon_control("side", 36., 36., 20., CARD)
             .when(show, |d| d.mr(px(4.)))
@@ -165,7 +167,10 @@ impl Desktop {
             action(cx, if show { "expand" } else { "hide" }, body, State::toggle_sidebar),
             self.sidebar_keys.keyboard,
         )
-        .tooltip(move |_, cx| cx.new(|_| Tip(format!("{name} sidebar ({key}+B)").into())).into())
+        .tooltip(move |_, cx| {
+            let tip = if show { tf("Show sidebar ({0}+B)", &[&key]) } else { tf("Hide sidebar ({0}+B)", &[&key]) };
+            cx.new(|_| Tip(tip.into())).into()
+        })
     }
     pub(super) fn sidebar(&self, window: &Window, cx: &Cx) -> Div {
         let s = &self.s;
@@ -191,12 +196,15 @@ impl Desktop {
             .mb(px(10.))
             .gap(px(2.))
             .child(tab_stop(
-                action(cx, "new", nav_item("plusc", "New chat", false), |s| s.open_chat(String::new())),
+                action(cx, "new", nav_item("plusc", t("New chat"), false), |s| s.open_chat(String::new())),
                 keyboard,
             ))
             .children([(Models, "cube", "Models"), (Engine, "gauge", "Engine")].into_iter().map(
                 |(page, symbol, title)| {
-                    tab_stop(action(cx, title, nav_item(symbol, title, s.page == page), move |s| s.go(page)), keyboard)
+                    tab_stop(
+                        action(cx, title, nav_item(symbol, t(title), s.page == page), move |s| s.go(page)),
+                        keyboard,
+                    )
                 },
             ));
         let projects = row()
@@ -204,14 +212,14 @@ impl Desktop {
             .h(px(34.))
             .pl(px(12.))
             .pr(px(4.))
-            .child(label("Projects", 13., DIM).line_height(px(20.15)).flex_1().measure("projects", cx))
+            .child(label(t("Projects"), 13., DIM).line_height(px(20.15)).flex_1().measure("projects", cx))
             .child(
                 tab_stop(
                     action(cx, "add-project", icon_control("fplus", 28., 28., 17., HOVER), |s| s.picker("project")),
                     keyboard,
                 )
                 .debug_selector(|| "add-project".into())
-                .tooltip(|_, cx| cx.new(|_| Tip("Add a folder".into())).into()),
+                .tooltip(|_, cx| cx.new(|_| Tip(t("Add a folder").into())).into()),
             );
         let rows = s.sidebar_rows();
         let marks = s.project_marks();
@@ -224,9 +232,9 @@ impl Desktop {
                 Row::Project { group, open } => ui.project_row(group, open, marks.get(group).copied(), cx),
                 Row::Chat { at, .. } => ui.history_row(at, cx),
                 Row::More { group, count } => {
-                    more_row(cx, group, format!("Show {count} more"), ui.sidebar_keys.keyboard)
+                    more_row(cx, group, tf("Show {0} more", &[&count]), ui.sidebar_keys.keyboard)
                 }
-                Row::Less { group } => more_row(cx, group, "Show less".into(), ui.sidebar_keys.keyboard),
+                Row::Less { group } => more_row(cx, group, t("Show less").into(), ui.sidebar_keys.keyboard),
             };
             div().mb(px(room_below(row))).child(body).into_any_element()
         });
@@ -253,7 +261,7 @@ impl Desktop {
                 d.child(action(
                     cx,
                     "update-ready",
-                    update_card(update_icon("update", ACCENT), "Update ready", next).hover(|d| d.bg(rgb(HOVER))),
+                    update_card(update_icon("update", ACCENT), t("Update ready"), next).hover(|d| d.bg(rgb(HOVER))),
                     |s| s.open_tab(ServerTab::About),
                 ))
             })
@@ -266,15 +274,16 @@ impl Desktop {
             "updating" => {
                 let loader = steps::small_spinner();
                 let version = env!("CARGO_PKG_VERSION").to_owned();
-                Some(update_card(loader, "Updating Manager", version).id("manager-updating"))
+                Some(update_card(loader, t("Updating Manager"), version).id("manager-updating"))
             }
             "busy" => {
-                Some(update_card(update_icon("clock", DIM), "Update pending", "Engine busy".into()).id("manager-busy"))
+                let detail = t("Engine busy").into();
+                Some(update_card(update_icon("clock", DIM), t("Update pending"), detail).id("manager-busy"))
             }
             "waiting" => Some(action(
                 cx,
                 "manager-waiting",
-                update_card(update_icon("stop", ACCENT), "Stop engine", "To update Manager".into())
+                update_card(update_icon("stop", ACCENT), t("Stop engine"), t("To update Manager").into())
                     .hover(|d| d.bg(rgb(HOVER))),
                 |s| s.go(Engine),
             )),
@@ -370,7 +379,7 @@ impl Desktop {
         let s = &self.s;
         let chat = &s.chats[at];
         let id = text(&chat["id"]).to_owned();
-        let title = text(&chat["title"]).to_owned();
+        let title = basalt_desktop::chat::shown_title(text(&chat["title"])).into_owned();
         let active = s.page == Chat && s.chat.id == id;
         let open = s.modal.as_deref() == Some("chat-options") && s.data("selected-chat")["id"] == id;
         let row_id = format!("chat-{id}");
@@ -400,7 +409,7 @@ impl Desktop {
         let id = text(&g.folder["id"]).to_owned();
         // chats saved without a folder are kept together, and leave one by one
         let loose = g.folder.is_null();
-        let name = if loose { "No folder" } else { text(&g.folder["name"]) }.to_owned();
+        let name = if loose { t("No folder") } else { text(&g.folder["name"]) }.to_owned();
         let face = row()
             .gap(px(10.))
             .pl(px(12.))
@@ -447,7 +456,7 @@ impl Desktop {
         let items = col().gap(px(1.)).children(choices.into_iter().enumerate().map(|(i, (id, symbol, title))| {
             let body = menu_row(symbol)
                 .when(self.sidebar_keys.keyboard && self.sidebar_keys.index == i, |d| d.shadow(focus_shadow()))
-                .child(label(title, 14., INK).line_height(px(21.7)));
+                .child(label(t(title), 14., INK).line_height(px(21.7)));
             action(cx, id, body, move |s| pick(s, i == 1)).debug_selector(move || id.into())
         }));
         overlays::popover(items, cx).w(px(200.)).measure("chat-menu", cx)
@@ -456,27 +465,25 @@ impl Desktop {
         let s = &self.s;
         let Some(g) = s.selected_project() else { return div() };
         let (chats, running) = s.project_chats(g);
-        let its = match chats {
-            0 => String::new(),
-            1 => "1 chat and ".into(),
-            n => format!("{n} chats and "),
+        let gone: String = match chats {
+            0 => t("Its allowed commands are deleted from Basalt. The files in the folder stay.").into(),
+            1 => t("Its 1 chat and allowed commands are deleted from Basalt. The files in the folder stay.").into(),
+            n => tf("Its {0} chats and allowed commands are deleted from Basalt. The files in the folder stay.", &[&n]),
         };
         let end = match running {
             0 => String::new(),
-            1 => " One chat is still running and will stop.".into(),
-            n => format!(" {n} chats are still running and will stop."),
+            1 => t(" One chat is still running and will stop.").into(),
+            n => tf(" {0} chats are still running and will stop.", &[&n]),
         };
         let body = dialog_body()
-            .child(dialog_heading(format!("Remove {}?", text(&g.folder["name"]))).measure("dialog-heading", cx))
-            .child(dialog_summary(format!(
-                "Its {its}allowed commands are deleted from Basalt. The files in the folder stay.{end}"
-            )));
+            .child(dialog_heading(tf("Remove {0}?", &[&text(&g.folder["name"])])).measure("dialog-heading", cx))
+            .child(dialog_summary(gone + &end));
         let actions = dialog_actions()
             .child(self.dialog_action(cx, "chat-cancel", dialog_cancel(), false, |s| s.modal = None))
             .child(self.dialog_action(
                 cx,
                 "chat-confirm",
-                dialog_danger("Remove"),
+                dialog_danger(t("Remove")),
                 true,
                 State::confirm_remove_project,
             ));
@@ -487,18 +494,16 @@ impl Desktop {
         let title = text(&self.s.data("selected-chat")["title"]);
         let ends = match self.s.jobs_of(text(&self.s.data("selected-chat")["id"])).len() {
             0 => String::new(),
-            1 => " The command it runs in the background ends.".into(),
-            n => format!(" The {n} commands it runs in the background end."),
+            1 => t(" The command it runs in the background ends.").into(),
+            n => tf(" The {0} commands it runs in the background end.", &[&n]),
         };
         let (heading, body, yes) = if deleting {
-            let title = if title.is_empty() { "this chat" } else { title };
-            (
-                "Delete this chat?",
-                format!("\"{title}\" and its replies are deleted. Files it changed stay as they are.{ends}"),
-                "Delete",
-            )
+            let title = basalt_desktop::chat::shown_title(title);
+            let title = if title.is_empty() { t("this chat") } else { title.as_ref() };
+            let what = tf("\"{0}\" and its replies are deleted. Files it changed stay as they are.", &[&title]);
+            (t("Delete this chat?"), what + &ends, t("Delete"))
         } else {
-            ("Rename this chat", "The name shows in the sidebar and the title bar.".into(), "Rename")
+            (t("Rename this chat"), t("The name shows in the sidebar and the title bar.").into(), t("Rename"))
         };
         let invalid = !deleting && self.s.field("rename").trim().is_empty();
         let cancel = self.dialog_action(cx, "chat-cancel", dialog_cancel(), false, |s| s.modal = None);
@@ -514,7 +519,7 @@ impl Desktop {
             .child(dialog_summary(body))
             .when(!deleting, |d| {
                 d.child(
-                    col().gap(px(6.)).mt(px(6.)).child(label("Name", 13., SOFT).line_height(px(20.15))).child(
+                    col().gap(px(6.)).mt(px(6.)).child(label(t("Name"), 13., SOFT).line_height(px(20.15))).child(
                         row()
                             .measure("chat-name", cx)
                             .h(px(38.))
@@ -525,7 +530,7 @@ impl Desktop {
                     ),
                 )
             })
-            .when(invalid, |d| d.child(label("Give it a name.", 14., RED).line_height(px(21.7))));
+            .when(invalid, |d| d.child(label(t("Give it a name."), 14., RED).line_height(px(21.7))));
         let actions = dialog_actions().child(cancel).child(
             self.dialog_action(cx, "chat-confirm", accept, true, State::confirm_chat_action)
                 .when(invalid, |d| d.cursor_default()),
@@ -592,7 +597,7 @@ impl Desktop {
                     .min_w_0()
                     .gap(px(8.))
                     .child(
-                        label(if s.machine.is_null() { "No server" } else { s.name() }.to_owned(), 15., INK)
+                        label(if s.machine.is_null() { t("No server") } else { s.name() }.to_owned(), 15., INK)
                             .line_height(px(23.25))
                             .font_family("BasaltMedium")
                             .min_w_0()
@@ -607,7 +612,7 @@ impl Desktop {
             .when(keys.keyboard && !s.menu, |d| d.focus(focus_ring));
         let settings =
             action(cx, "settings", icon_control("gear", 34., 32., 18., HOVER).mr(px(4.)), |s| s.go(Settings))
-                .tooltip(|_, cx| cx.new(|_| Tip("Settings".into())).into());
+                .tooltip(|_, cx| cx.new(|_| Tip(t("Settings").into())).into());
         row()
             .measure("machine-row", cx)
             .flex_none()
@@ -659,11 +664,11 @@ impl Desktop {
             .track_scroll(&keys.server_scroll)
             .max_h(window.viewport_size().height - px(90.))
             .gap(px(2.))
-            .child(label("Servers", 12., DIM).px(px(8.)).pt(px(6.)).pb(px(4.)).line_height(px(18.6)).flex_none())
+            .child(label(t("Servers"), 12., DIM).px(px(8.)).pt(px(6.)).pb(px(4.)).line_height(px(18.6)).flex_none())
             .children(machines.iter().enumerate().map(|(i, m)| row_for(i, Some(m), machine_icon(m), text(&m["name"]))))
             .child(div().h(px(1.)).my(px(4.)).mx(px(2.)).bg(rgb(HOVER)).flex_none())
-            .when(s.can_add_local(), |d| d.child(row_for(machines.len(), None, "laptop", "Use this PC")))
-            .child(row_for(machines.len() + usize::from(s.can_add_local()), None, "plus", "Add server"));
+            .when(s.can_add_local(), |d| d.child(row_for(machines.len(), None, "laptop", t("Use this PC"))))
+            .child(row_for(machines.len() + usize::from(s.can_add_local()), None, "plus", t("Add server")));
         div()
             .absolute()
             .bottom(px(61.25))

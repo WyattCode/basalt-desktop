@@ -10,6 +10,7 @@ use super::{
 use basalt_desktop::{
     entry::{Suggestion, suggestion},
     file_links::{FileRef, file, files},
+    i18n::t,
 };
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use std::{
@@ -538,13 +539,13 @@ fn card(id: String, place: Place, code: Rc<CodeBlock>, inside: Option<(&rows::He
         if rows::measuring() { fill(&code::Code::with(None, &code.raw)) } else { fill(&code.drawn()) }
     };
     let title = code.config.as_ref().map(|config| match config {
-        Suggestion::Config(_) => "Use in the editor",
-        Suggestion::Entry(_) | Suggestion::Edit(_) => "Save to config",
+        Suggestion::Config(_) => t("Use in the editor"),
+        Suggestion::Entry(_) | Suggestion::Edit(_) => t("Save to config"),
     });
     let copied = cx.try_global::<CodeCopied>().is_some_and(|c| c.id.as_deref() == Some(id.as_str()));
     let key = id.clone();
     let source = code.clone();
-    let copy = compact_button(if copied { "Copied" } else { "Copy" }, false)
+    let copy = compact_button(if copied { t("Copied") } else { t("Copy") }, false)
         .id(SharedString::from(format!("{id}-copy")))
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

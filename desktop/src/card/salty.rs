@@ -106,7 +106,7 @@ pub(super) fn ground(pixels: &mut tiny_skia::Pixmap, pose: usize, k: u32, salty:
 }
 
 pub(super) fn artwork(data: &Card, index: usize) -> Result<String> {
-    let pose = POSES.get(index).context("Unknown Salty pose")?;
+    let pose = POSES.get(index).context(t("Unknown Salty pose"))?;
     let mut doc = String::from(
         r##"
     <defs>
@@ -117,7 +117,7 @@ pub(super) fn artwork(data: &Card, index: usize) -> Result<String> {
       </linearGradient>
     </defs>"##,
     );
-    let name = pose.name.to_uppercase().chars().map(|c| c.to_string()).collect::<Vec<_>>().join("\u{200a}");
+    let name = t(pose.name).to_uppercase().chars().map(|c| c.to_string()).collect::<Vec<_>>().join("\u{200a}");
     let badge = width(&name, 700, 13)? + 18.;
     let gpu = &data.gpu;
     let model = &data.model;
@@ -141,6 +141,7 @@ pub(super) fn artwork(data: &Card, index: usize) -> Result<String> {
         1176. - badge
     )?;
     for (i, (_, label)) in ROWS.iter().enumerate() {
+        let label = t(label);
         let y = 256 + i * 66;
         let icon = ICONS[i];
         let value = &data.rates[i];
@@ -166,7 +167,7 @@ pub(super) fn artwork(data: &Card, index: usize) -> Result<String> {
         <text x="116" y="587" font-size="30" font-weight="700" fill="#E9ECEE">Basalt</text>
         <text x="{}" y="587" font-size="13" font-family="Geist Mono" fill="#6B7682">{}</text>
         <text x="1160" y="587" text-anchor="end" font-size="15" font-family="Geist Mono" fill="#E9ECEE">basaltllm.com</text>"##,
-        pose.flavor,
+        t(pose.flavor),
         130. + width("Basalt", 700, 30)?,
         data.build
     )?;

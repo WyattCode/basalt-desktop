@@ -1,6 +1,7 @@
 use super::{fields_view::*, shell::*, *};
 use basalt_desktop::{
     agent_settings::{ASIDE, LONGEST, OUTPUTS, TIMEOUTS},
+    i18n::{t, tf, tm},
     message_box::LONG_PASTE,
 };
 
@@ -25,11 +26,11 @@ fn item(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
 fn group(title: &'static str) -> Div {
     col().gap(px(4.)).flex_none().child(word(title, 14., SOFT).mt(px(18.)).mb(px(2.)))
 }
-fn options(s: &State, cx: &Cx, key: &'static str, id: &'static str, values: &[(u64, &str)]) -> Div {
+fn options(s: &State, cx: &Cx, key: &'static str, id: &'static str, values: &[(u64, &'static str)]) -> Div {
     let now = &s.data("/a/v1/settings")[key];
-    let items = values.iter().map(|&(n, title)| Choice::new(n.to_string(), title, "", *now == n)).collect();
+    let items = values.iter().map(|&(n, title)| Choice::new(n.to_string(), t(title), "", *now == n)).collect();
     let display =
-        values.iter().find(|(n, _)| *now == *n).map(|(_, t)| t.to_string()).unwrap_or_else(|| now.to_string());
+        values.iter().find(|(n, _)| *now == *n).map(|(_, v)| t(v).to_string()).unwrap_or_else(|| now.to_string());
     Select { key, id, items, display, hint: String::new() }.field(s, cx, true, |s, k, v| {
         if let Ok(n) = v.parse::<u64>() {
             s.patch_agent(k, json!(n))
@@ -38,8 +39,8 @@ fn options(s: &State, cx: &Cx, key: &'static str, id: &'static str, values: &[(u
 }
 fn long_paste(s: &State, cx: &Cx) -> Div {
     let now = s.long_paste().unwrap_or_default() as u64;
-    let items = LONG_PASTE.iter().map(|&(n, title)| Choice::new(n.to_string(), title, "", now == n)).collect();
-    let display = LONG_PASTE.iter().find(|(n, _)| now == *n).map_or_else(|| now.to_string(), |(_, t)| t.to_string());
+    let items = LONG_PASTE.iter().map(|&(n, title)| Choice::new(n.to_string(), t(title), "", now == n)).collect();
+    let display = LONG_PASTE.iter().find(|(n, _)| now == *n).map_or_else(|| now.to_string(), |(_, v)| t(v).to_string());
     Select { key: "long-paste", id: "long-paste", items, display, hint: String::new() }.field(s, cx, true, |s, _, v| {
         if let Ok(n) = v.parse::<u64>() {
             s.set_long_paste(n)
@@ -61,8 +62,8 @@ impl Desktop {
         let st = s.data("/a/v1/settings");
         if !st.is_object() {
             return col()
-                .when(s.error.is_empty(), |d| d.child(word("Loading…", 14., SOFT)))
-                .when(!s.error.is_empty(), |d| d.child(button(cx, "Retry", State::agent_settings)));
+                .when(s.error.is_empty(), |d| d.child(word(t("Loading…"), 14., SOFT)))
+                .when(!s.error.is_empty(), |d| d.child(button(cx, t("Retry"), State::agent_settings)));
         }
         let rounds =
             |key: &'static str, id: &'static str, title: &'static str, hint: &'static str| {
@@ -89,17 +90,16 @@ impl Desktop {
             }
             action(cx, id, row.hover(|d| d.bg(rgb(HOVER))), move |s| s.patch_agent(key, json!(!on)))
         };
-        let mut hint = "Added to the agent's prompt in every chat".to_string();
+        let mut hint = t("Added to the agent's prompt in every chat").to_string();
         if let Some(line) = text(&st["system_prompt"]).trim().lines().next() {
-            hint.push_str(": ");
-            if line.chars().count() > 48 {
-                hint.extend(line.chars().take(47));
-                hint.push_str("...")
+            let short = if line.chars().count() > 48 {
+                format!("{}...", line.chars().take(47).collect::<String>())
             } else {
-                hint.push_str(line)
-            }
+                line.to_owned()
+            };
+            hint = tf("Added to the agent's prompt in every chat: {0}", &[&short]);
         }
-        let mut allowed = group("Allowed commands");
+        let mut allowed = group(t("Allowed commands"));
         let mut i = 0usize;
         for f in list(&s.folders) {
             for p in list(&f["allow"]) {
@@ -108,7 +108,7 @@ impl Desktop {
                 let path = SharedString::from(text(&f["path"]).to_owned());
                 allowed = allowed.child(
                     item(prefix.clone(), text(&f["name"]).to_owned())
-                        .child(action(cx, ("unallow", i), quiet_button("Remove"), move |s| {
+                        .child(action(cx, ("unallow", i), quiet_button(t("Remove")), move |s| {
                             s.revoke_command(&id, &prefix)
                         }))
                         .id(("allowed", i))
@@ -119,7 +119,7 @@ impl Desktop {
         }
         if i == 0 {
             allowed = allowed.child(row().p(px(16.)).rounded(px(10.)).bg(rgb(FIELD)).child(word(
-                "None yet. \"Allow always\" on a command's card adds it here.",
+                t("None yet. \"Allow always\" on a command's card adds it here."),
                 13.,
                 SOFT,
             )));
@@ -127,66 +127,74 @@ impl Desktop {
         col()
             .flex_none()
             .child(
-                group("Limits")
-                    .child(rounds("tool_rounds", "agent-tool", "Tool rounds", "Per message. 0 is no limit."))
+                group(t("Limits"))
+                    .child(rounds("tool_rounds", "agent-tool", t("Tool rounds"), t("Per message. 0 is no limit.")))
                     .child(
-                        item("Move to the background", "A command running longer goes on there, and so does the agent")
-                            .child(options(s, cx, "background_after_s", "agent-aside", ASIDE)),
+                        item(
+                            t("Move to the background"),
+                            t("A command running longer goes on there, and so does the agent"),
+                        )
+                        .child(options(s, cx, "background_after_s", "agent-aside", ASIDE)),
                     )
                     .child(
-                        item("Command timeout", "Ends a command the agent set no limit for. Servers keep running.")
-                            .child(options(s, cx, "command_timeout_s", "agent-timeout", TIMEOUTS)),
+                        item(
+                            t("Command timeout"),
+                            t("Ends a command the agent set no limit for. Servers keep running."),
+                        )
+                        .child(options(s, cx, "command_timeout_s", "agent-timeout", TIMEOUTS)),
                     )
-                    .child(item("Longest timeout", "The most the agent may set for a command").child(options(
+                    .child(item(t("Longest timeout"), t("The most the agent may set for a command")).child(options(
                         s,
                         cx,
                         "command_timeout_max_s",
                         "agent-longest",
                         LONGEST,
                     )))
-                    .child(item("Command output", "How much of each command's output the model reads").child(options(
-                        s,
-                        cx,
-                        "command_output_kb",
-                        "agent-output",
-                        OUTPUTS,
-                    ))),
+                    .child(
+                        item(t("Command output"), t("How much of each command's output the model reads"))
+                            .child(options(s, cx, "command_output_kb", "agent-output", OUTPUTS)),
+                    ),
             )
             .child(
-                group("Message box").child(
-                    item("Long paste", "A longer text goes along as a file, counted in characters")
+                group(t("Message box")).child(
+                    item(t("Long paste"), t("A longer text goes along as a file, counted in characters"))
                         .child(long_paste(s, cx)),
                 ),
             )
             .child(
-                group("Subagents")
+                group(t("Subagents"))
                     .child(toggle(
                         "subagents",
                         "agent-sub",
-                        "Use subagents",
-                        "The agent can hand a task to a subagent and waits for its result",
+                        t("Use subagents"),
+                        t("The agent can hand a task to a subagent and waits for its result"),
                     ))
                     .child(toggle(
                         "subagents_edit",
                         "agent-edit",
-                        "Subagents can edit",
-                        "Write files and run commands, with the same approvals as the chat",
+                        t("Subagents can edit"),
+                        t("Write files and run commands, with the same approvals as the chat"),
                     ))
-                    .child(rounds("subagent_rounds", "agent-round", "Subagent rounds", "Per task. 0 is no limit.")),
+                    .child(rounds(
+                        "subagent_rounds",
+                        "agent-round",
+                        t("Subagent rounds"),
+                        t("Per task. 0 is no limit."),
+                    )),
             )
             .child(
-                group("Instructions")
-                    .child(item("System prompt", hint).child(action(
+                group(t("Instructions"))
+                    .child(item(t("System prompt"), hint).child(action(
                         cx,
                         "agent-prompt",
-                        div().child(settings_view::face("Edit").h(px(30.)).px(px(12.)).text_size(px(13.))),
+                        div().child(settings_view::face(t("Edit")).h(px(30.)).px(px(12.)).text_size(px(13.))),
                         |s| s.edit_agent("system_prompt"),
                     )))
                     .child(toggle(
                         "read_agents_md",
                         "agent-read",
-                        "Read AGENTS.md",
-                        "Loads the folder's AGENTS.md into the chat's context at the start, if present",
+                        t("Read AGENTS.md"),
+                        t("Loads the folder's AGENTS.md into the chat's context at the start, if present"),
                     )),
             )
             .child(allowed)
@@ -205,12 +213,18 @@ impl Desktop {
                     ui.sync(w, cx)
                 }))
             })
-            .child(dialog_header("Agent settings", "agent-close", close, cx).mx(px(24.)).measure("agent-heading", cx))
             .child(
-                word("How the agent works in your folders. Stop ends a reply and the command it waits for.", 14., SOFT)
-                    .px(px(24.))
-                    .mt(px(4.))
-                    .flex_none(),
+                dialog_header(t("Agent settings"), "agent-close", close, cx).mx(px(24.)).measure("agent-heading", cx),
+            )
+            .child(
+                word(
+                    t("How the agent works in your folders. Stop ends a reply and the command it waits for."),
+                    14.,
+                    SOFT,
+                )
+                .px(px(24.))
+                .mt(px(4.))
+                .flex_none(),
             )
             .child(
                 col()
@@ -223,19 +237,19 @@ impl Desktop {
                     .child(self.agent_rows(cx)),
             )
             .when(!prompt && !s.error.is_empty(), |v| {
-                v.child(word(s.error.clone(), 13., RED).px(px(24.)).pt(px(8.)).flex_none())
+                v.child(word(tm(&s.error).into_owned(), 13., RED).px(px(24.)).pt(px(8.)).flex_none())
             });
         dialog_layer(card).when(prompt, |d| {
             let body = dialog_body()
-                .child(dialog_heading("System prompt"))
-                .child(dialog_summary("Added to the agent's prompt in every chat, and to its subagents'."))
-                .child(word("Prompt", 13., SOFT))
+                .child(dialog_heading(t("System prompt")))
+                .child(dialog_summary(t("Added to the agent's prompt in every chat, and to its subagents'.")))
+                .child(word(t("Prompt"), 13., SOFT))
                 .child(self.field("agent-prompt"))
-                .when(!s.error.is_empty(), |v| v.child(word(s.error.clone(), 13., RED)));
+                .when(!s.error.is_empty(), |v| v.child(word(tm(&s.error).into_owned(), 13., RED)));
             let actions = dialog_actions()
                 .child(action(cx, "agent-cancel", dialog_cancel(), cancel_prompt))
-                .when(busy, |d| d.child(dialog_disabled("Saving…")))
-                .when(!busy, |d| d.child(action(cx, "agent-save", dialog_accept("Save"), State::save_agent_edit)));
+                .when(busy, |d| d.child(dialog_disabled(t("Saving…"))))
+                .when(!busy, |d| d.child(action(cx, "agent-save", dialog_accept(t("Save")), State::save_agent_edit)));
             d.child(action_dialog(dialog_card(), body, actions, cx))
         })
     }

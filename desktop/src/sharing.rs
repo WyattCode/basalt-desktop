@@ -1,4 +1,4 @@
-use crate::state::*;
+use crate::{i18n::t, state::*};
 use serde_json::{Value as V, json};
 
 const ROUTE: &str = "/m/v1/share";
@@ -67,7 +67,7 @@ impl State {
             return;
         }
         let Ok(n @ 1024..=65535) = self.field("share-port").trim().parse::<u32>() else {
-            self.error = "Enter a port from 1024 to 65535.".into();
+            self.error = t("Enter a port from 1024 to 65535.").into();
             return;
         };
         self.update_share_port(n);
@@ -77,7 +77,7 @@ impl State {
             return;
         }
         if self.data("/m/v1/settings")["port"] == n {
-            self.error = "The Manager already uses that port.".into();
+            self.error = t("The Manager already uses that port.").into();
             return;
         }
         self.write_share("share_port", json!(["PATCH",ROUTE,{"share_port":n}]))
@@ -125,7 +125,7 @@ impl State {
                             s.modal = None
                         }
                         if modal.as_deref() == Some("share-regenerate") {
-                            s.notice = "Made a new key. Paste it into the apps that use this server.".into()
+                            s.notice = t("Made a new key. Paste it into the apps that use this server.").into()
                         }
                     }
                     s.get("/m/v1/server", |s, v| s.server = v);

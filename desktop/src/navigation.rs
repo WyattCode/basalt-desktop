@@ -15,6 +15,7 @@ pub enum ServerTab {
     Storage,
     Connections,
     Api,
+    General,
     About,
 }
 
@@ -24,7 +25,7 @@ impl ServerTab {
         match page {
             Page::Engine => &[Overview, Requests, Hardware, Versions, Config, Log],
             Page::Models => &[Catalog, Installed, Downloads, Storage],
-            Page::Settings => &[Connections, Api, About],
+            Page::Settings => &[Connections, Api, General, About],
             _ => &[],
         }
     }
@@ -43,6 +44,7 @@ impl ServerTab {
             Storage => "Storage",
             Connections => "Connections",
             Api => "API access",
+            General => "General",
             About => "About",
         }
     }
@@ -50,7 +52,7 @@ impl ServerTab {
         use ServerTab::*;
         match self {
             Catalog | Installed | Downloads | Storage => Page::Models,
-            Connections | Api | About => Page::Settings,
+            Connections | Api | General | About => Page::Settings,
             _ => Page::Engine,
         }
     }

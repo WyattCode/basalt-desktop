@@ -1,5 +1,6 @@
 //! Live counters are shared by the compact overview and the full hardware tab.
 use super::*;
+use basalt_desktop::i18n::{t, tf};
 
 pub(super) fn column_width(width: f32) -> f32 {
     if width >= 700. { (width - 40.) * 0.5 } else { width }
@@ -34,11 +35,11 @@ fn gpu(g: &V, i: usize, compact: bool, cx: &Cx) -> Div {
     let temp = reading(&g["temp_c"], " °C");
     if compact {
         let busy = if g["util"] == 0 {
-            "Idle".to_owned()
+            t("Idle").to_owned()
         } else if g["util"].is_number() {
-            format!("{util} busy")
+            tf("{0} busy", &[&util])
         } else {
-            "Utilization unavailable".into()
+            t("Utilization unavailable").into()
         };
         return body
             .py(px(12.))
@@ -56,20 +57,20 @@ fn gpu(g: &V, i: usize, compact: bool, cx: &Cx) -> Div {
     let color = if active { GREEN } else { MUTED };
     let stats = row().justify_between().mt(px(8.)).children(
         [("Utilization", util), ("Power", power), ("Temperature", temp)].map(|(key, value)| {
-            col().gap(px(4.)).child(small(key)).child(label(value, 19., FG).font_family("BasaltMedium"))
+            col().gap(px(4.)).child(small(t(key))).child(label(value, 19., FG).font_family("BasaltMedium"))
         }),
     );
     body.child(title.child(steps::status_hexagon(color)).child(label(id, 13., color)))
-        .child(row().justify_between().child(small("VRAM")).child(amount))
+        .child(row().justify_between().child(small(t("VRAM"))).child(amount))
         .child(meter)
         .child(stats)
         .child(label(
             if g["engine_usage_unknown"] == true {
-                "Engine memory unknown".into()
+                t("Engine memory unknown").into()
             } else if let Some(n) = g["engine_mib"].as_f64().filter(|v| *v > 0.) {
-                format!("{:.1} GB held by the engine", n / 1024.)
+                tf("{0} GB held by the engine", &[&format!("{:.1}", n / 1024.)])
             } else {
-                "No engine memory allocated".into()
+                t("No engine memory allocated").into()
             },
             13.,
             SOFT,
@@ -78,19 +79,19 @@ fn gpu(g: &V, i: usize, compact: bool, cx: &Cx) -> Div {
 pub(super) fn overview(s: &State, cx: &Cx) -> Div {
     let cards = list(&s.hardware["gpus"]);
     let text = match cards.len() {
-        0 => "View system".to_owned(),
-        1 => "1 GPU".into(),
-        n => format!("{n} GPUs"),
+        0 => t("View system").to_owned(),
+        1 => t("1 GPU").into(),
+        n => tf("{0} GPUs", &[&n]),
     };
     col()
         .flex_none()
-        .child(row().justify_between().child(pages::section_title("Hardware")).child(pages::tab_link(
+        .child(row().justify_between().child(pages::section_title(t("Hardware"))).child(pages::tab_link(
             cx,
             "view-hardware",
             text,
             ServerTab::Hardware,
         )))
-        .when(cards.is_empty(), |d| d.child(settings_view::empty("No graphics cards reported.")))
+        .when(cards.is_empty(), |d| d.child(settings_view::empty(t("No graphics cards reported."))))
         .children(cards.iter().enumerate().map(|(i, g)| gpu(g, i, true, cx)))
 }
 pub(super) fn detail(s: &State, width: f32, cx: &Cx) -> Div {
@@ -100,10 +101,10 @@ pub(super) fn detail(s: &State, width: f32, cx: &Cx) -> Div {
     if !cards.is_empty() {
         let active = cards.iter().filter(|g| number(&g["engine_mib"]) > 0.).count();
         body = body
-            .child(row().justify_between().child(pages::section_title("Graphics cards")).when(
+            .child(row().justify_between().child(pages::section_title(t("Graphics cards"))).when(
                 !cards.iter().any(|g| g["engine_usage_unknown"] == true)
                     && cards.iter().any(|g| g["engine_mib"].is_number()),
-                |d| d.child(small(format!("{active} of {} in use", cards.len()))),
+                |d| d.child(small(tf("{0} of {1} in use", &[&active, &cards.len()]))),
             ))
             .child(div().flex().flex_none().mt(px(22.)).mb(px(36.)).flex_wrap().gap(px(40.)).children(
                 cards.iter().enumerate().map(|(i, g)| {
@@ -111,7 +112,7 @@ pub(super) fn detail(s: &State, width: f32, cx: &Cx) -> Div {
                 }),
             ))
     }
-    body.child(pages::section_title("System")).child(system(s))
+    body.child(pages::section_title(t("System"))).child(system(s))
 }
 pub(crate) fn system(s: &State) -> Div {
     let h = &s.hardware;
@@ -122,41 +123,42 @@ pub(crate) fn system(s: &State) -> Div {
     rows()
         .when(m.is_object(), |d| {
             d.child(
-                line("Graphics driver", format!("CUDA {}", m["cuda"].as_str().unwrap_or("unavailable")))
-                    .child(fact(m["driver"].as_str().unwrap_or("Missing").to_owned(), SOFT)),
+                line(t("Graphics driver"), format!("CUDA {}", m["cuda"].as_str().unwrap_or(t("unavailable"))))
+                    .child(fact(m["driver"].as_str().unwrap_or(t("Missing")).to_owned(), SOFT)),
             )
         })
         .when(settings["engine_port"].is_number(), |d| {
             let wrapper = list(&settings["engine_wrapper"]).iter().map(text).collect::<Vec<_>>().join(" ");
             d.child(
                 line(
-                    "Engine endpoint",
+                    t("Engine endpoint"),
                     if wrapper.is_empty() {
-                        "Reached through the Manager".to_owned()
+                        t("Reached through the Manager").to_owned()
                     } else {
-                        format!("Wrapped in {wrapper}")
+                        tf("Wrapped in {0}", &[&wrapper])
                     },
                 )
                 .child(fact(format!("127.0.0.1:{}", settings["engine_port"]), SOFT)),
             )
         })
         .child(
-            line(cpu.to_owned(), reading(&h["cores"], " cores")).child(fact(reading(&h["cpu_load"], "% busy"), SOFT)),
+            line(cpu.to_owned(), reading(&h["cores"], t(" cores")))
+                .child(fact(reading(&h["cpu_load"], t("% busy")), SOFT)),
         )
         .child(
             line(
-                "System memory",
+                t("System memory"),
                 h["engine_ram_mib"]
                     .as_f64()
-                    .map(|n| format!("{:.1} GB held by the engine", n / 1024.))
+                    .map(|n| tf("{0} GB held by the engine", &[&format!("{:.1}", n / 1024.)]))
                     .unwrap_or_default(),
             )
             .child(fact(memory(&h["ram_used_mib"], &h["ram_total_mib"]), SOFT)),
         )
         .when(disk.is_object(), |d| {
             d.child(
-                line("Models folder", format!("{} total", panels::file_size(number(&disk["total_mib"]) * 1048576.)))
-                    .child(fact(format!("{} free", panels::file_size(number(&disk["free_mib"]) * 1048576.)), SOFT)),
+                line(t("Models folder"), tf("{0} total", &[&panels::file_size(number(&disk["total_mib"]) * 1048576.)]))
+                    .child(fact(tf("{0} free", &[&panels::file_size(number(&disk["free_mib"]) * 1048576.)]), SOFT)),
             )
         })
 }
@@ -177,7 +179,7 @@ pub(super) fn footer(s: &State, cx: &Cx) -> Div {
             1. - ratio(&disk["free_mib"], &disk["total_mib"]),
             disk["free_mib"]
                 .as_f64()
-                .map_or_else(|| "—".to_owned(), |n| format!("{} free", panels::file_size(n * 1048576.))),
+                .map_or_else(|| "—".to_owned(), |n| tf("{0} free", &[&panels::file_size(n * 1048576.)])),
             ServerTab::Storage,
         ),
     ] {
@@ -188,7 +190,7 @@ pub(super) fn footer(s: &State, cx: &Cx) -> Div {
             .flex_1()
             .min_w(px(182.))
             .gap(px(12.))
-            .child(small(key))
+            .child(small(t(key)))
             .child(div().flex_1().child(pages::meter(fraction, 0x66686f)))
             .child(label(value, 13., FG));
         strip = strip.child(action(cx, key, face, move |s| {

@@ -1,4 +1,7 @@
-use crate::state::*;
+use crate::{
+    i18n::{t, tf, tm},
+    state::*,
+};
 use Page::*;
 use basalt_common::packs;
 use serde_json::{Value as V, json};
@@ -96,7 +99,7 @@ impl State {
             s.setup.searching = false;
             match r {
                 Ok(v) => s.setup.found = v,
-                Err(e) if s.page == Machines => s.error = format!("Could not look: {e}"),
+                Err(e) if s.page == Machines => s.error = tf("Could not look: {0}", &[&tm(&e)]),
                 Err(_) => {}
             }
         });
@@ -104,7 +107,7 @@ impl State {
     pub fn address(&mut self) {
         let addr = self.field("address").trim();
         if addr.is_empty() {
-            self.error = "Type the computer's address.".into();
+            self.error = t("Type the computer's address.").into();
             return;
         }
         let (host, port) = addr
@@ -146,7 +149,7 @@ impl State {
         }
         let code = CODES.map(|k| self.field(k)).join("");
         if code.len() != 9 {
-            self.error = "The code has nine letters and digits, in three groups.".into();
+            self.error = t("The code has nine letters and digits, in three groups.").into();
             return;
         }
         self.setup.busy = true;
@@ -169,7 +172,7 @@ impl State {
         let target = self.field("target").trim().to_owned();
         if target.is_empty() || target.ends_with('@') || target.starts_with('@') || target.contains(char::is_whitespace)
         {
-            self.error = "Type the computer as host or user@host, such as server.local.".into();
+            self.error = t("Type the computer as host or user@host, such as server.local.").into();
             self.focus = Some("target");
             return;
         }
@@ -260,7 +263,7 @@ impl State {
                 self.setup.engine_first = false;
                 let why = text(&p["error"]).to_owned();
                 self.setup.progress = json!({"state":"idle","lanes":[]});
-                self.error = if why.is_empty() { "The engine could not be installed.".into() } else { why };
+                self.error = if why.is_empty() { t("The engine could not be installed.").into() } else { why };
             }
             _ => {}
         }
@@ -291,7 +294,8 @@ impl State {
                 self.go(if self.setup.in_use_gib().is_some() { Welcome } else { Choose });
                 return;
             }
-            self.error = format!("{} does not fit: {}", text(&choice["model"]), text(&choice["fit_note"]));
+            let why = tm(text(&choice["fit_note"]));
+            self.error = tf("{0} does not fit: {1}", &[&text(&choice["model"]), &why]);
             return;
         }
         self.setup.choice_revision += 1;

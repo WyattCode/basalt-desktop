@@ -1,5 +1,6 @@
 use self::core::Power;
 use super::{pages::line, shell::*, *};
+use basalt_desktop::i18n::{t, tf, tm};
 mod chart;
 mod core;
 mod experts;
@@ -38,15 +39,15 @@ pub(super) fn check_link(s: &State, narrow: bool, cx: &Cx) -> Stateful<Div> {
     let issues = checks.iter().filter(|v| v["level"] != "ok").count();
     let updating = s.manager_updating() == Some("updating");
     let (title, color) = if updating {
-        ("Updating Manager", DIM)
+        (t("Updating Manager"), DIM)
     } else if s.data("doctor-error").is_string() {
-        ("Check failed", WARN)
+        (t("Check failed"), WARN)
     } else if checks.is_empty() {
-        ("Checks", DIM)
+        (t("Checks"), DIM)
     } else if issues > 0 {
-        ("Check engine", WARN)
+        (t("Check engine"), WARN)
     } else {
-        ("All checks passed", GREEN)
+        (t("All checks passed"), GREEN)
     };
     action(
         cx,
@@ -59,7 +60,7 @@ pub(super) fn check_link(s: &State, narrow: bool, cx: &Cx) -> Stateful<Div> {
             } else {
                 steps::status_hexagon(color).into_any_element()
             })
-            .child(label(if narrow { "Checks" } else { title }, 13., SOFT))
+            .child(label(if narrow { t("Checks") } else { title }, 13., SOFT))
             .child(icon("chev").text_color(rgb(DIM)).size(px(14.))),
         |s| s.modal = Some("engine-checks".into()),
     )
@@ -69,7 +70,7 @@ pub(super) fn checks(s: &State, window: &Window, cx: &Cx) -> Div {
     let checks = list(&s.data("/m/v1/engine/doctor")["lines"]);
     let updating = s.manager_updating() == Some("updating");
     let empty =
-        if updating { "The Manager is updating. The checks run again after it." } else { "No check results yet" };
+        if updating { t("The Manager is updating. The checks run again after it.") } else { t("No check results yet") };
     let limit = (f32::from(window.viewport_size().height) * 0.85 - 136.).max(80.);
     let results = scroll("checks-list")
         .flex_initial()
@@ -88,8 +89,9 @@ pub(super) fn checks(s: &State, window: &Window, cx: &Cx) -> Div {
                 let mut chars = what.chars();
                 chars.next().map(|first| format!("{}{}", first.to_uppercase(), chars.as_str())).unwrap_or_default()
             });
-            let fix = text(&v["fix"]);
-            let detail = SharedString::from(text(&v["detail"]).to_owned());
+            let name = tm(&name).into_owned();
+            let fix = tm(text(&v["fix"]));
+            let detail = SharedString::from(tm(text(&v["detail"])).into_owned());
             info_row()
                 .measure(format!("engine-check-{i}"), cx)
                 .id(("check", i))
@@ -99,10 +101,10 @@ pub(super) fn checks(s: &State, window: &Window, cx: &Cx) -> Div {
                         .flex_1()
                         .min_w_0()
                         .child(label(name, 14., INK).line_height(px(21.7)).font_family("BasaltMedium"))
-                        .when(!fix.is_empty(), |d| d.child(label(fix.to_owned(), 13., SOFT).line_height(px(20.15)))),
+                        .when(!fix.is_empty(), |d| d.child(label(fix.into_owned(), 13., SOFT).line_height(px(20.15)))),
                 )
                 .when(!text(&v["value"]).is_empty(), |d| {
-                    d.child(fact(text(&v["value"]).to_owned(), SOFT).max_w(relative(0.5)))
+                    d.child(fact(tm(text(&v["value"])).into_owned(), SOFT).max_w(relative(0.5)))
                 })
                 .when(!detail.is_empty(), |d| d.tooltip(move |_, cx| cx.new(|_| Tip(detail.clone())).into()))
         }));
@@ -110,23 +112,23 @@ pub(super) fn checks(s: &State, window: &Window, cx: &Cx) -> Div {
     let footer = dialog_actions()
         .flex_none()
         .measure("doctor-footer", cx)
-        .child(action(cx, "doctor-log", dialog_cancel_style("Open log").measure("doctor-log", cx), |s| {
+        .child(action(cx, "doctor-log", dialog_cancel_style(t("Open log")).measure("doctor-log", cx), |s| {
             s.modal = None;
             s.open_tab(ServerTab::Log)
         }))
         .child(action(
             cx,
             "doctor-refresh",
-            dialog_accept(if checking { "Checking…" } else { "Check again" }).measure("doctor-refresh", cx),
+            dialog_accept(if checking { t("Checking…") } else { t("Check again") }).measure("doctor-refresh", cx),
             |s| s.refresh_doctor(),
         ));
     let card = dialog_card()
         .w(px(640.))
         .measure("checks-dialog", cx)
-        .child(dialog_header("Engine checks", "checks-close", |s| s.modal = None, cx))
+        .child(dialog_header(t("Engine checks"), "checks-close", |s| s.modal = None, cx))
         .child(results)
         .when_some(s.data("doctor-error").as_str().filter(|_| !updating), |d, msg| {
-            d.child(label(msg.to_owned(), 13., RED).truncate())
+            d.child(label(tm(msg).into_owned(), 13., RED).truncate())
         })
         .child(footer);
     dialog_layer(card)
@@ -140,8 +142,8 @@ fn page_action(cx: &Cx, id: impl Into<SharedString>, face: Div, f: impl Fn(&mut 
 pub(super) fn header(s: &State, _width: f32, cx: &Cx) -> (String, Div, Div) {
     let power = Power::read(s);
     let (status, color) = match power {
-        Power::Running if models::loading(s) => ("Loading", WARN),
-        Power::Running if s.nothing_loaded() => ("No model loaded", SOFT),
+        Power::Running if models::loading(s) => (t("Loading"), WARN),
+        Power::Running if s.nothing_loaded() => (t("No model loaded"), SOFT),
         _ => power.status(),
     };
     let version = text(&s.engine["active"]);
@@ -164,7 +166,7 @@ pub(super) fn header(s: &State, _width: f32, cx: &Cx) -> (String, Div, Div) {
         .measure("engine-actions", cx)
         .child(power.button(s, cx))
         .child(power.caption(s, cx));
-    ("Basalt Engine".into(), meta, tools)
+    (t("Basalt Engine").into(), meta, tools)
 }
 
 impl Desktop {
@@ -183,11 +185,11 @@ impl Desktop {
         let s = &self.s;
         let tag = text(s.data("switch-tag"));
         let copy = s.data("fit-version")["kind"] == "unreadable";
-        let yes = if copy { "Keep a copy and switch" } else { "Switch" };
+        let yes = if copy { t("Keep a copy and switch") } else { t("Switch") };
         action_dialog(
             dialog_card().measure("switch-dialog", cx),
             dialog_body()
-                .child(dialog_heading(format!("Switch to Basalt {tag}?")).measure("switch-heading", cx))
+                .child(dialog_heading(tf("Switch to Basalt {0}?", &[&tag])).measure("switch-heading", cx))
                 .child(dialog_summary(s.switch_info()).measure("switch-summary", cx)),
             dialog_actions()
                 .child(self.dialog_action(cx, "switch-cancel", dialog_cancel(), false, |s| s.modal = None))
@@ -230,7 +232,7 @@ impl Desktop {
                 col()
                     .gap(px(18.))
                     .child(versions::versions(s, cx))
-                    .child(line("Previous versions", "Keep these installed for quick switching.").child(controls))
+                    .child(line(t("Previous versions"), t("Keep these installed for quick switching.")).child(controls))
             }
             ServerTab::Config => self.settings_editor(window, cx),
             ServerTab::Hardware => hardware::detail(s, width, cx),
@@ -243,7 +245,7 @@ impl Desktop {
                     body = body.child(if s.frame.is_object() {
                         pages::card().px(px(20.)).pt(px(18.)).pb(px(14.)).child(readouts::summary(s, width - 40., cx))
                     } else {
-                        fact("Waiting for engine data…", SOFT)
+                        fact(t("Waiting for engine data…"), SOFT)
                     });
                 }
                 if power != Power::Running || s.frame.is_object() {

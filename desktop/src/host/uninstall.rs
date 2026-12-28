@@ -2,7 +2,10 @@
 //! the paired boxes first while their Managers still answer, then this computer's Manager, the chats when asked, and
 //! the app's data except what it needs until Quit. Quit takes the saved tokens and the rest of the app's data.
 use super::*;
-use crate::state::number;
+use crate::{
+    i18n::{t, tf},
+    state::number,
+};
 use basalt_common::remove::{self, Roots};
 use futures_util::future::join_all;
 use std::path::Path;
@@ -12,11 +15,11 @@ const PLAN_WAIT: Duration = Duration::from_secs(8);
 /// The sentence for a step of this computer's Manager.
 fn local_step(part: &str) -> &'static str {
     match part {
-        "stop" => "Stopping the engine",
-        "engine" => "Removing the engine and NVIDIA libraries",
-        "caches" => "Clearing the caches",
-        "models" => "Deleting the models on this computer",
-        _ => "Removing the Manager and app data",
+        "stop" => t("Stopping the engine"),
+        "engine" => t("Removing the engine and NVIDIA libraries"),
+        "caches" => t("Clearing the caches"),
+        "models" => t("Deleting the models on this computer"),
+        _ => t("Removing the Manager and app data"),
     }
 }
 
@@ -60,7 +63,8 @@ impl Run<'_> {
             json!({"kind":"unreachable","machine":id,"name":name,"os":m["os"],"root":m["root"],"remote":!here});
         let planned = planned(m, models);
         if !here {
-            self.report(&format!("Removing Basalt from {name}")).await;
+            let step = tf("Removing Basalt from {0}", &[&name]);
+            self.report(&step).await;
         }
         let link = tokio::time::timeout(PLAN_WAIT, self.host.link(id)).await;
         let Ok(Ok(c)) = link else { return self.problem(unreachable) };
@@ -201,7 +205,7 @@ impl Host {
         // own removal has stopped the engine and finished.
         self.stop_agent().await;
         if chats {
-            run.report("Removing chats").await;
+            run.report(t("Removing chats")).await;
             run.local_files(app_roots(&self.profile, false), self.profile.join("chats"), "chats").await;
         }
         for m in &here {

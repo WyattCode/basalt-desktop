@@ -1,5 +1,6 @@
 use crate::{
     chat::held,
+    i18n::t,
     state::{State, text},
 };
 use serde_json::json;
@@ -63,7 +64,7 @@ impl State {
                 return;
             }
             if prefix.trim().is_empty() {
-                self.error = "Enter a command prefix.".into();
+                self.error = t("Enter a command prefix.").into();
                 return;
             }
             body["prefix"] = json!(prefix)

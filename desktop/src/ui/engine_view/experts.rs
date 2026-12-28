@@ -1,6 +1,7 @@
 //! The experts at work: one cell for every few experts, from the engine's `experts_map`. A cell's color is where its
 //! experts live, and it glows as they are looked up.
 use super::*;
+use basalt_desktop::i18n::{t, tf};
 use std::{cell::RefCell, collections::BTreeMap, time::Instant};
 
 /// Where a cell's experts live, in the order the engine numbers them, with the color and the words for it.
@@ -133,8 +134,8 @@ impl Cells {
 }
 
 fn describe(tier: usize, routed: f32) -> String {
-    let place = TIERS[tier.min(3)].1;
-    if routed > 0. { format!("{place} · {} lookups/s", grouped(routed.round() as f64)) } else { place.into() }
+    let place = t(TIERS[tier.min(3)].1);
+    if routed > 0. { tf("{0} · {1} lookups/s", &[&place, &grouped(routed.round() as f64)]) } else { place.into() }
 }
 
 pub(super) fn map(s: &State, height: f32, cx: &Cx) -> Stateful<Div> {
@@ -147,12 +148,12 @@ pub(super) fn map(s: &State, height: f32, cx: &Cx) -> Stateful<Div> {
     let mut key = row().h(px(KEY)).items_end().gap(px(14.));
     for (i, (color, place)) in TIERS.into_iter().enumerate() {
         if tier.contains(&i) {
-            key = key.child(row().gap(px(6.)).child(steps::status_hexagon(color)).child(label(place, 12., DIM)));
+            key = key.child(row().gap(px(6.)).child(steps::status_hexagon(color)).child(label(t(place), 12., DIM)));
         }
     }
     let each = (number(&m["total"]) / tier.len().max(1) as f64).round();
     if each > 1. {
-        key = key.child(div().flex_1()).child(label(format!("{each} experts a cell"), 12., DIM).truncate());
+        key = key.child(div().flex_1()).child(label(tf("{0} experts a cell", &[&each]), 12., DIM).truncate());
     }
     let cells = canvas(
         |_, _, _| (),

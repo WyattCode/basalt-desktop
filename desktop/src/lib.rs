@@ -1,4 +1,5 @@
 pub mod agent_settings;
+pub mod app_prefs;
 pub mod approvals;
 pub mod asking;
 pub mod benchmark;
@@ -20,6 +21,7 @@ pub mod git_actions;
 pub mod groups;
 pub mod highlight;
 pub mod html;
+pub mod i18n;
 pub mod jobs;
 #[cfg(target_os = "linux")]
 pub mod launcher;

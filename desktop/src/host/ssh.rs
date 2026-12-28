@@ -1,6 +1,7 @@
 pub(super) mod upgrade;
 use super::process::{asset, command, pair_reply};
 use super::*;
+use crate::i18n::{self, tf, tm};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::Path;
 use tokio::net::{TcpListener, TcpStream};
@@ -130,7 +131,10 @@ struct Target<'a> {
 }
 impl<'a> Target<'a> {
     fn new(name: &'a str, args: &'a V) -> Result<Self> {
-        ensure!(!name.is_empty() && !name.starts_with('-') && !name.contains(['\r', '\n', '\0']), "Invalid SSH host.");
+        ensure!(
+            !name.is_empty() && !name.starts_with('-') && !name.contains(['\r', '\n', '\0']),
+            i18n::t("Invalid SSH host.")
+        );
         Ok(Self { name, args: list(args).iter().map(text).collect() })
     }
     fn cmd(&self, scp: bool) -> Command {
@@ -149,21 +153,24 @@ impl<'a> Target<'a> {
             if o.status.code() == Some(255) {
                 let reason = stderr.to_ascii_lowercase();
                 if reason.contains("could not resolve hostname") {
-                    bail!("Couldn’t find “{host}”. Check the hostname or try its IP address.");
+                    bail!(tf("Couldn’t find “{0}”. Check the hostname or try its IP address.", &[&host]));
                 }
                 if reason.contains("permission denied") {
-                    bail!("SSH couldn’t sign in to “{host}”. Check the username and SSH key.");
+                    bail!(tf("SSH couldn’t sign in to “{0}”. Check the username and SSH key.", &[&host]));
                 }
                 if reason.contains("connection timed out") || reason.contains("operation timed out") {
-                    bail!("The connection to “{host}” timed out. Check the address and network.");
+                    bail!(tf("The connection to “{0}” timed out. Check the address and network.", &[&host]));
                 }
                 if reason.contains("connection refused") {
-                    bail!("“{host}” refused the connection. Check that SSH is running and the port is correct.");
+                    bail!(tf(
+                        "“{0}” refused the connection. Check that SSH is running and the port is correct.",
+                        &[&host]
+                    ));
                 }
             }
             let said = powershell_error(&stderr);
-            ensure!(!said.is_empty(), "SSH failed on “{host}” ({}).", o.status);
-            bail!("{said}");
+            ensure!(!said.is_empty(), tf("SSH failed on “{0}” ({1}).", &[&host, &o.status]));
+            bail!(tm(&said).into_owned());
         }
         Ok(String::from_utf8(o.stdout)?.trim().into())
     }
@@ -177,10 +184,12 @@ impl<'a> Target<'a> {
         let o = self.execute(&script, windows).await?;
         let connected = !matches!(o.status.code(), Some(255) | None);
         match self.answer(o) {
-            Ok(said) => ensure!(said != NO_SERVICE, "Basalt is not running on “{name}”. Open it on that computer."),
+            Ok(said) => {
+                ensure!(said != NO_SERVICE, tf("Basalt is not running on “{0}”. Open it on that computer.", &[&name]))
+            }
             Err(e) if connected => {
                 eprintln!("Start the Manager on {name}: {e}");
-                bail!("The Manager on “{name}” did not start. Its service log on that computer says why.");
+                bail!(tf("The Manager on “{0}” did not start. Its service log on that computer says why.", &[&name]));
             }
             Err(e) => return Err(e),
         }
@@ -188,7 +197,7 @@ impl<'a> Target<'a> {
     }
     async fn upload(&self, bin: &Path, path: &str) -> Result<()> {
         let o = self.cmd(true).arg(bin).arg(format!("{}:{path}", self.name)).output().await?;
-        ensure!(o.status.success(), "Upload failed. {}", String::from_utf8_lossy(&o.stderr).trim());
+        ensure!(o.status.success(), tf("Upload failed. {0}", &[&String::from_utf8_lossy(&o.stderr).trim()]));
         Ok(())
     }
     async fn detect(&self) -> Result<(&'static str, &'static str)> {
@@ -202,12 +211,12 @@ impl<'a> Target<'a> {
         let os = match parts.next() {
             Some("Linux") => "linux",
             Some("Win32NT") => "windows",
-            _ => bail!("Unsupported system: {answer}"),
+            _ => bail!(tf("Unsupported system: {0}", &[&answer])),
         };
         let arch = match parts.next().unwrap_or_default().to_lowercase().as_str() {
             "x86_64" | "amd64" => "x64",
             "arm64" | "aarch64" => "arm64",
-            _ => bail!("Unsupported processor: {answer}"),
+            _ => bail!(tf("Unsupported processor: {0}", &[&answer])),
         };
         Ok((os, arch))
     }
@@ -231,7 +240,7 @@ pub async fn tunnel(m: &V) -> Result<(u16, Child)> {
         }
         sleep(Duration::from_millis(100)).await;
     }
-    bail!("“{}” does not answer over SSH. Check that it is on and that your SSH key works.", text(&m["name"]))
+    bail!(tf("“{0}” does not answer over SSH. Check that it is on and that your SSH key works.", &[&text(&m["name"])]))
 }
 pub async fn install(host: &Host, a: &V) -> Result<V> {
     let t = Target::new(text(&a[0]), &a[1])?;
@@ -271,7 +280,7 @@ pub async fn install(host: &Host, a: &V) -> Result<V> {
             "Install the Manager" | "Start the service" | "Start the task" | "Keep it running after logout"
                 if running =>
             {
-                RUNNING.into()
+                i18n::t(RUNNING).into()
             }
             "Start the service" if existing.is_some() => {
                 t.run(&format!("{USER_SYSTEMD}; systemctl --user start basalt-manager.service"), false).await?
@@ -280,7 +289,7 @@ pub async fn install(host: &Host, a: &V) -> Result<V> {
             "Create folders" | "Upload the Manager" | "Check the upload" | "Install the Manager"
                 if let Some(version) = &existing =>
             {
-                format!("Already installed ({version})")
+                tf("Already installed ({0})", &[version])
             }
             "Create folders" => {
                 dir = if win {
@@ -291,7 +300,7 @@ pub async fn install(host: &Host, a: &V) -> Result<V> {
                 ensure!(
                     !dir.contains(['\n', '\r'])
                         && if win { dir.as_bytes().get(1) == Some(&b':') } else { dir.starts_with('/') },
-                    "Invalid install directory."
+                    i18n::t("Invalid install directory.")
                 );
                 dir.clone()
             }
@@ -311,7 +320,7 @@ pub async fn install(host: &Host, a: &V) -> Result<V> {
                     if !win {
                         let _ = t.run(&format!("rm -f ~/{DIR}/{staged}"), false).await;
                     }
-                    bail!("The uploaded Manager failed the checksum check.");
+                    bail!(i18n::t("The uploaded Manager failed the checksum check."));
                 }
                 // Ask the verified upload to check the configured listeners before installing a service.
                 if win {
@@ -325,16 +334,16 @@ if ($LASTEXITCODE -eq 3) { 'BASALT_RUNNING_HERE' } elseif ($LASTEXITCODE -ne 0) 
                     );
                     running = t.run(&check, false).await?.contains(RUNNING_MARK);
                 }
-                if running { RUNNING.into() } else { "checksum matches".into() }
+                i18n::t(if running { RUNNING } else { "checksum matches" }).into()
             }
             "Install the Manager" if win => t.run(&INSTALL_WINDOWS.replace("@STAGED@", &staged), true).await?,
             "Install the Manager" => t.run(&linux_install(&staged), false).await?,
             "Start the service" => t.run(&SERVICE.replace("@USER_SYSTEMD@", USER_SYSTEMD), false).await?,
             "Keep it running after logout" => match t.run("loginctl enable-linger \"$USER\"", false).await {
-                Ok(_) => "enabled".into(),
+                Ok(_) => i18n::t("enabled").into(),
                 Err(e) => {
                     warn = true;
-                    format!("Not enabled ({e}). The Manager stops when you log out.")
+                    tf("Not enabled ({0}). The Manager stops when you log out.", &[&e])
                 }
             },
             "Start the task" => t.run(&START_TASK.replace("@PRINCIPAL@", WINDOWS_PRINCIPAL), true).await?,
@@ -378,11 +387,11 @@ if ($LASTEXITCODE -eq 3) { 'BASALT_RUNNING_HERE' } elseif ($LASTEXITCODE -ne 0) 
                 }
                 unreachable!()
             }
-            _ => bail!("Unknown installation step."),
+            _ => bail!(i18n::t("Unknown installation step.")),
         };
         finish(step, &output, warn).await?;
     }
-    bail!("The installation did not pair.")
+    bail!(i18n::t("The installation did not pair."))
 }
 
 #[cfg(all(test, unix))]

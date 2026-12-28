@@ -1,4 +1,7 @@
-use crate::state::*;
+use crate::{
+    i18n::{t, tf},
+    state::*,
+};
 
 #[derive(Clone, Copy)]
 pub struct Usage {
@@ -28,18 +31,17 @@ impl Usage {
         (self.used as f64 / (self.context as f64 * self.summarize_at)).min(1.)
     }
     pub fn description(self) -> String {
-        format!(
-            "{}{} of {} tokens",
-            if self.counted { "" } else { "About " },
-            token_count(self.used),
-            token_count(self.context)
-        )
+        let (used, context) = (token_count(self.used), token_count(self.context));
+        let words = if self.counted { t("{0} of {1} tokens") } else { t("About {0} of {1} tokens") };
+        tf(words, &[&used, &context])
     }
     pub fn detail(self) -> String {
-        format!(
-            "Past {} tokens ({:.0}%), the agent summarizes the older messages to make room. The ring shows the way to that point.",
-            token_count((self.context as f64 * self.summarize_at).round() as u64),
-            100. * self.summarize_at
+        tf(
+            "Past {0} tokens ({1}%), the agent summarizes the older messages to make room. The ring shows the way to that point.",
+            &[
+                &token_count((self.context as f64 * self.summarize_at).round() as u64),
+                &format!("{:.0}", 100. * self.summarize_at),
+            ],
         )
     }
 }

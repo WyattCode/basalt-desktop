@@ -1,5 +1,6 @@
 use crate::{
     chat::{Conversation, held},
+    i18n::{t, tf, tm},
     state::*,
 };
 use serde_json::json;
@@ -50,7 +51,7 @@ impl State {
             s.greeting.pending = false;
             match r.and_then(|v| {
                 serde_json::from_value::<[String; 2]>(v["suggestions"].clone())
-                    .map_err(|e| format!("Could not read Salty’s suggestions. {e}"))
+                    .map_err(|e| tf("Could not read Salty’s suggestions. {0}", &[&tm(&e.to_string())]))
             }) {
                 Ok(questions) => s.greeting.ready = Some(questions),
                 Err(e) => s.greeting.error = Some(e),
@@ -101,7 +102,7 @@ impl State {
             return;
         }
         if !self.field("salty").is_empty() || !self.salty.files.is_empty() {
-            self.error = "Finish your draft before choosing a suggestion.".into();
+            self.error = t("Finish your draft before choosing a suggestion.").into();
             return;
         }
         self.fields.insert("salty", q.into());
@@ -120,7 +121,7 @@ impl State {
             || !held(&self.salty.turns).is_empty()
             || self.salty.edit.is_some()
         {
-            self.error = "Finish the pending message in Salty first.".into();
+            self.error = t("Finish the pending message in Salty first.").into();
             return;
         }
         let source = self.field("config").to_owned();

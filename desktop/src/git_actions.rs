@@ -1,9 +1,9 @@
-use crate::{changes::paths, state::*};
+use crate::{changes::paths, i18n::t, state::*};
 use serde_json::{Value as V, json};
 
 pub fn branch_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
-        return Some("Give it a name.");
+        return Some(t("Give it a name."));
     }
     if name.starts_with(['-', '/', '.'])
         || name.ends_with(['.', '/'])
@@ -13,7 +13,7 @@ pub fn branch_problem(name: &str) -> Option<&'static str> {
         || name.split('/').any(|p| p.starts_with('.') || p.ends_with(".lock"))
         || name.chars().any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
     {
-        return Some("Git does not take that name.");
+        return Some(t("Git does not take that name."));
     }
     None
 }
@@ -59,7 +59,7 @@ impl State {
             || target["status"] != *self.data("git")
         {
             self.modal = None;
-            self.error = "The project changed. Check Changes and try again.".into();
+            self.error = t("The project changed. Check Changes and try again.").into();
             return None;
         }
         Some(target["detail"].clone())

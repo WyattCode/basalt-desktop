@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::number;
+use crate::{i18n, state::number};
 const STEPS: [(&str, &str); 4] =
     [("conv", "Conversation"), ("struct", "Structured JSON"), ("prose", "Prose"), ("prefill", "Prefill (16K)")];
 /// The GPUs `model` runs on, as rows of the hardware list; the whole list when the server does not say which. The engine names its
@@ -64,7 +64,7 @@ pub fn plan(m: &V) -> V {
     let busy = matches!(text(&live["state"]), "reading" | "generating" | "loading")
         || number(&live["queued"]) > 0.
         || number(&live["slots"]["active"]) > 0.;
-    json!({"model":model,"ready":!model.is_empty()&&live["state"]!="asleep","busy":busy,"gpu":gpu,"cpu":cpu,"build":build,"steps":STEPS.map(|(id,label)|json!({"id":id,"label":label}))})
+    json!({"model":model,"ready":!model.is_empty()&&live["state"]!="asleep","busy":busy,"gpu":gpu,"cpu":cpu,"build":build,"steps":STEPS.map(|(id,label)|json!({"id":id,"label":i18n::t(label)}))})
 }
 fn filler() -> String {
     use std::fmt::Write;
@@ -106,7 +106,7 @@ fn body(id: &str, model: &str) -> Result<V> {
         "struct"=>(r#"Output a JSON array of 200 objects, no prose, no fence. Keys in order: "id" (1..200), "name" ("item_"+id), "category" (cycle alpha,beta,gamma,delta), "value" (id*7), "active" (true if id even), "tags" (["t1","t2"]). Start with [ end with ]."#.to_owned(),8192,0.),
         "prose"=>("Write an essay on the Odyssey.".to_owned(),1200,0.6),
         "prefill"=>(format!("Document {}:\n{}\n\nIn one sentence, what is this document?",chrono::Utc::now().timestamp_millis(),filler()),32,0.),
-        _=>bail!("Unknown benchmark fixture.")
+        _=>bail!(i18n::t("Unknown benchmark fixture."))
     };
     Ok(
         json!({"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max,"temperature":temp,"chat_template_kwargs":{"enable_thinking":false}}),
@@ -119,7 +119,7 @@ fn measurement(id: &str, r: &V, secs: f64) -> Result<V> {
     let n = if n > 0. { n } else { number(&u["completion_tokens"]) };
     let prompt = number(&t["prompt_n"]);
     let prompt = if prompt > 0. { prompt } else { number(&u["prompt_tokens"]) };
-    ensure!(n > 0. || prompt > 0., "The engine answered with no tokens.");
+    ensure!(n > 0. || prompt > 0., i18n::t("The engine answered with no tokens."));
     let (decode, read) = (number(&t["predicted_per_second"]), number(&t["prompt_per_second"]));
     let est = decode <= 0. || read <= 0.;
     let (tokens, speed) = if id == "prefill" { (prompt, read) } else { (n, decode) };

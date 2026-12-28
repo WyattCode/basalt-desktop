@@ -1,6 +1,9 @@
 use super::{shell::*, *};
 
-use basalt_desktop::card::rate;
+use basalt_desktop::{
+    card::rate,
+    i18n::{t, tf, tm},
+};
 
 impl Desktop {
     pub(super) fn bench_dialog(&self, mode: &str, cx: &Cx) -> Div {
@@ -9,15 +12,19 @@ impl Desktop {
         let gpu = text(&rig["gpu"]);
         let (title, summary) = match mode {
             "bench-confirm" => (
-                "Run the benchmark?",
-                format!(
-                    "Four measures on {model}: conversation, structured JSON, prose and a 16K-token prompt, the same as the server dashboard's. It takes about a minute, and the engine answers nothing else meanwhile."
+                t("Run the benchmark?"),
+                tf(
+                    "Four measures on {0}: conversation, structured JSON, prose and a 16K-token prompt, the same as the server dashboard's. It takes about a minute, and the engine answers nothing else meanwhile.",
+                    &[&model],
                 ),
             ),
-            "bench-failed" => (self.s.bench.failure_title.unwrap_or("The benchmark stopped"), self.s.error.clone()),
-            "bench-check" => ("Benchmark", "Checking the engine…".into()),
-            _ if gpu.is_empty() => ("Benchmark", model.to_owned()),
-            _ => ("Benchmark", format!("{model} · {gpu}")),
+            "bench-failed" => (
+                self.s.bench.failure_title.unwrap_or_else(|| t("The benchmark stopped")),
+                tm(&self.s.error).into_owned(),
+            ),
+            "bench-check" => (t("Benchmark"), t("Checking the engine…").into()),
+            _ if gpu.is_empty() => (t("Benchmark"), model.to_owned()),
+            _ => (t("Benchmark"), format!("{model} · {gpu}")),
         };
         let confirming = matches!(mode, "bench-confirm" | "bench-failed");
         let body = dialog_body()
@@ -27,7 +34,7 @@ impl Desktop {
         let mut actions = dialog_actions().child(cancel);
         if confirming {
             let run = mode == "bench-confirm";
-            let accept = dialog_accept(if run { "Run it" } else { "OK" });
+            let accept = dialog_accept(if run { t("Run it") } else { t("OK") });
             actions = actions.child(self.dialog_action(cx, "bench-confirm", accept, true, move |s| {
                 if run { s.run_benchmark() } else { s.close_benchmark() }
             }));
@@ -54,7 +61,7 @@ impl Desktop {
             } else if current {
                 current = false;
                 let elapsed = bench.started.map_or(0., |t| t.elapsed().as_secs_f32());
-                metric = metric.child(format!("{elapsed:.1} s"));
+                metric = metric.child(tf("{0} s", &[&format!("{elapsed:.1}")]));
             }
             row()
                 .justify_between()
@@ -62,7 +69,7 @@ impl Desktop {
                 .px(px(14.))
                 .py(px(10.))
                 .rounded(px(8.))
-                .child(label(text(&step["label"]).to_owned(), 14., SOFT).line_height(px(21.7)))
+                .child(label(tm(text(&step["label"])).into_owned(), 14., SOFT).line_height(px(21.7)))
                 .child(metric)
                 .measure(format!("bench-step-{i}"), cx)
         }))

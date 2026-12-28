@@ -1,5 +1,6 @@
 //! Where a chat begins: the empty chat, the first folder, and the choice of the project it works in.
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tf};
 
 pub(super) fn project_path(path: &str) -> String {
     shorten_home(path, dirs::home_dir().as_deref().and_then(|h| h.to_str()))
@@ -62,36 +63,41 @@ impl Desktop {
                     );
                 action(cx, ("folder", i), body, move |s| s.move_to_folder(path.clone()))
             }))
-            .child(action(cx, "pick-other", folder_row("plus", "Choose another folder", false), |s| s.picker("folder")))
+            .child(action(cx, "pick-other", folder_row("plus", t("Choose another folder"), false), |s| {
+                s.picker("folder")
+            }))
     }
     pub(super) fn empty_chat(&self, cx: &Cx) -> Div {
         let s = &self.s;
         let name = (!s.chat_model().is_empty()).then(|| engine_view::display_name(s, s.chat_model(), ""));
-        let who = name.as_deref().unwrap_or("the model");
         let start = s.configured() && s.server["state"] != "running" && s.server["state"] != "starting";
         col()
             .w_full().max_w(px(520.)).flex_none()
-            .child(label("What are we working on?",30.,0xe9eaec).measure("pick-title",cx).line_height(px(33.)).font_family("BasaltDisplay").text_center())
+            .child(label(t("What are we working on?"),30.,0xe9eaec).measure("pick-title",cx).line_height(px(33.)).font_family("BasaltDisplay").text_center())
             // the composer has the project; without any, the first one is chosen here
             .when(list(&s.folders).is_empty() && !s.folders.is_null(), |d| {
-                d.child(label(format!("Pick the folder {who} works in. It reads and edits files only there."), 15., SOFT).line_height(px(23.25)).measure("pick-sub",cx).text_center().mt(px(10.)).mb(px(28.)))
-                    .child(action(cx, "pick-first", folder_row("fplus", "Choose a folder", false).measure("pick-first", cx), |s| s.picker("project")))
+                let ask = match &name {
+                    Some(who) => tf("Pick the folder {0} works in. It reads and edits files only there.", &[who]),
+                    None => t("Pick the folder the model works in. It reads and edits files only there.").into(),
+                };
+                d.child(label(ask, 15., SOFT).line_height(px(23.25)).measure("pick-sub",cx).text_center().mt(px(10.)).mb(px(28.)))
+                    .child(action(cx, "pick-first", folder_row("fplus", t("Choose a folder"), false).measure("pick-first", cx), |s| s.picker("project")))
             })
             .when(s.chat_model().is_empty(), |d| {
                 d.child(label(
                     if start {
-                        "The engine is not running. Start it here. You can type your first message while the model loads."
+                        t("The engine is not running. Start it here. You can type your first message while the model loads.")
                     } else if s.model_coming() {
-                        "The model is loading. Your first message goes as soon as it is ready."
+                        t("The model is loading. Your first message goes as soon as it is ready.")
                     } else {
-                        "Pick a model in Models."
+                        t("Pick a model in Models.")
                     },
                     14.,
                     MUTED,
                 ).text_center().mt(px(22.)).mb(px(12.)))
-                .when(start, |d| d.child(row().justify_center().child(primary_button(cx, "Start the engine", State::start_engine))))
+                .when(start, |d| d.child(row().justify_center().child(primary_button(cx, t("Start the engine"), State::start_engine))))
                 .when(!start && !s.model_coming(), |d| {
-                    d.child(row().justify_center().child(primary_button(cx, "Open Models", |s| s.go(Page::Models))))
+                    d.child(row().justify_center().child(primary_button(cx, t("Open Models"), |s| s.go(Page::Models))))
                 })
             })
     }
@@ -121,7 +127,7 @@ impl Desktop {
                 action(
                     cx,
                     "add-project-here",
-                    sidebar::menu_row("fplus").child(label("Add a folder", 14., 0xe9eaec).line_height(px(21.7))),
+                    sidebar::menu_row("fplus").child(label(t("Add a folder"), 14., 0xe9eaec).line_height(px(21.7))),
                     |s| s.picker("project"),
                 )
                 .debug_selector(|| "add-project-here".into()),

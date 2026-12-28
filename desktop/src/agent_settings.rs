@@ -1,4 +1,4 @@
-use crate::state::*;
+use crate::{i18n::t, state::*};
 use serde_json::{Value as V, json};
 pub const TIMEOUTS: &[(u64, &str)] =
     &[(60, "1 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min"), (3600, "1 hour"), (0, "No limit")];
@@ -64,13 +64,13 @@ impl State {
         let value = if key == "system_prompt" {
             let prompt = self.field("agent-prompt").trim();
             if prompt.chars().count() > 20_000 {
-                self.error = "Use at most 20,000 characters.".into();
+                self.error = t("Use at most 20,000 characters.").into();
                 return;
             }
             json!(prompt)
         } else {
             let Ok(n @ 0..=10_000) = self.field("agent-rounds").trim().parse::<u64>() else {
-                self.error = "Enter a whole number from 0 to 10,000.".into();
+                self.error = t("Enter a whole number from 0 to 10,000.").into();
                 return;
             };
             json!(n)

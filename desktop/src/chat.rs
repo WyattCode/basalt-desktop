@@ -1,10 +1,21 @@
 use crate::{
     groups::Live,
+    i18n::{t, tf},
     queue::{Queue, box_key},
     state::*,
 };
 use basalt_common::writing::Writing;
 use serde_json::{Value as V, json};
+use std::borrow::Cow;
+
+/// A chat's name as it is shown. The names Basalt itself gives are stored in English.
+pub fn shown_title(title: &str) -> Cow<'_, str> {
+    match title.strip_suffix(" (branch)") {
+        Some(base) => tf("{0} (branch)", &[&shown_title(base)]).into(),
+        None if title == "New chat" => t("New chat").into(),
+        None => title.into(),
+    }
+}
 
 #[derive(Default)]
 pub struct Conversation {

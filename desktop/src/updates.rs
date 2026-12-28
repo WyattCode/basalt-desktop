@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf, tm};
 use crate::state::{Page, State, text};
 use serde_json::{Value as V, json};
 
@@ -23,7 +24,7 @@ impl State {
             state => {
                 self.manager_updates.remove(id);
                 if current && state == "done" {
-                    self.notice = "Manager updated.".into();
+                    self.notice = t("Manager updated.").into();
                     // The swap cut off whatever the page was reading, the engine checks included.
                     self.cache.remove("doctor-busy");
                     if self.page == Page::Engine {
@@ -32,7 +33,7 @@ impl State {
                         self.refresh_doctor()
                     }
                 } else if current {
-                    self.error = format!("Manager not updated. {}", text(&v["message"]));
+                    self.error = tf("Manager not updated. {0}", &[&tm(text(&v["message"]))]);
                 }
             }
         }
@@ -124,7 +125,7 @@ impl State {
             || !self.transfers.active.is_empty()
             || !self.transfers.starting.is_empty()
         {
-            self.error = "Finish the current work before restarting Basalt.".into();
+            self.error = t("Finish the current work before restarting Basalt.").into();
             return;
         }
         if self.data("draft-base").as_str().is_some_and(|base| self.field("settings-draft") != base)
@@ -134,7 +135,7 @@ impl State {
             || self.waits(true)
             || !self.returned.is_empty()
         {
-            self.error = "Save or clear your drafts before restarting Basalt.".into();
+            self.error = t("Save or clear your drafts before restarting Basalt.").into();
             return;
         }
         if !self.may_restart() {

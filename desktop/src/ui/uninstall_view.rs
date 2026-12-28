@@ -1,6 +1,7 @@
 //! The Remove Basalt dialog: the switches and what removing frees, the same card's footer as the progress, then the
 //! result with what stays, the OS's last step and Quit.
 use super::{pages, settings_view::face, shell::*, *};
+use basalt_desktop::i18n::{t, tf};
 use basalt_desktop::uninstall::{self as un, Phase};
 
 const INK: u32 = 0xe9eaec;
@@ -47,11 +48,11 @@ impl Desktop {
             .gap(px(12.))
             .pt(px(22.))
             .measure("uninstall-entry", cx)
-            .child(pages::line_text("Remove Basalt", format!("From {}", un::places(&self.s.machines))))
+            .child(pages::line_text(t("Remove Basalt"), tf("From {0}", &[&un::places(&self.s.machines)])))
             .child(action(
                 cx,
                 "uninstall-open",
-                face("Remove").text_color(rgb(RED)).measure("uninstall-open", cx),
+                face(t("Remove")).text_color(rgb(RED)).measure("uninstall-open", cx),
                 State::open_uninstall,
             ))
     }
@@ -59,14 +60,14 @@ impl Desktop {
     pub(super) fn uninstall_dialog(&self, cx: &Cx) -> Div {
         let u = &self.s.uninstall;
         let done = u.phase == Phase::Done;
-        let title = if done { un::done_title(&u.result) } else { "Remove Basalt".into() };
+        let title = if done { un::done_title(&u.result) } else { t("Remove Basalt").into() };
         let header = row()
             .flex_none()
             .min_h(px(32.))
             .gap(px(12.))
             .child(dialog_heading(title).flex_1().min_w_0().truncate())
             .when(u.phase == Phase::Form, |d| {
-                d.child(icon_button(cx, "uninstall-close", "x", "Close", State::close_uninstall).mr(px(-8.)))
+                d.child(icon_button(cx, "uninstall-close", "x", t("Close"), State::close_uninstall).mr(px(-8.)))
             });
         let card = dialog_card().measure("uninstall-card", cx).child(header);
         let card = if done {
@@ -83,27 +84,34 @@ impl Desktop {
         let u = &s.uninstall;
         let locked = u.phase == Phase::Running;
         let measuring = u.plan.is_null();
-        let size = |n: f64| if measuring { "Measuring…".to_owned() } else { bytes(n) };
+        let size = |n: f64| if measuring { t("Measuring…").to_owned() } else { bytes(n) };
         let switches = col()
             .flex_none()
             .when(locked, |d| d.opacity(0.45))
             .child(switch_row(
                 cx,
                 "uninstall-models",
-                "Also remove models",
-                if measuring { "Measuring…".to_owned() } else { un::models_note(&u.plan) },
+                t("Also remove models"),
+                if measuring { t("Measuring…").to_owned() } else { un::models_note(&u.plan) },
                 u.models,
                 locked,
             ))
             .child(
-                switch_row(cx, "uninstall-chats", "Also remove chats", size(un::chats_bytes(&u.plan)), u.chats, locked)
-                    .border_b_1(),
+                switch_row(
+                    cx,
+                    "uninstall-chats",
+                    t("Also remove chats"),
+                    size(un::chats_bytes(&u.plan)),
+                    u.chats,
+                    locked,
+                )
+                .border_b_1(),
             );
         let footer = row().w_full().flex_none().h(px(38.)).mt(px(14.)).measure("uninstall-footer", cx);
         let footer = if locked {
             let (done, total) = (number(&u.progress["done"]), number(&u.progress["total"]));
             let step = match text(&u.progress["step"]) {
-                "" => "Starting…".to_owned(),
+                "" => t("Starting…").to_owned(),
                 step => format!("{step}…"),
             };
             let bar = div()
@@ -136,12 +144,12 @@ impl Desktop {
         } else {
             let note = if measuring {
                 row().flex_1().gap(px(8.)).child(steps::small_spinner()).child(label(
-                    "Measuring what Basalt takes…",
+                    t("Measuring what Basalt takes…"),
                     14.,
                     SOFT,
                 ))
             } else {
-                disk_note(format!("Frees {}", bytes(un::frees(&u.plan, u.models, u.chats))))
+                disk_note(tf("Frees {0}", &[&bytes(un::frees(&u.plan, u.models, u.chats))]))
             };
             footer
                 .gap(px(8.))
@@ -149,8 +157,8 @@ impl Desktop {
                 .child(action(cx, "uninstall-cancel", dialog_cancel(), State::close_uninstall))
                 .when_else(
                     measuring,
-                    |d| d.child(dialog_disabled("Remove")),
-                    |d| d.child(action(cx, "uninstall-remove", dialog_danger("Remove"), State::start_uninstall)),
+                    |d| d.child(dialog_disabled(t("Remove"))),
+                    |d| d.child(action(cx, "uninstall-remove", dialog_danger(t("Remove")), State::start_uninstall)),
                 )
         };
         vec![dialog_summary(un::summary(&s.machines)).mb(px(6.)), switches, footer]
@@ -166,13 +174,14 @@ impl Desktop {
         for (i, p) in un::problems(&u.result).into_iter().enumerate() {
             let commands = p.commands.then(|| {
                 let commands = un::copy_text(&u.result, u.models);
-                face(if u.copied { "Copied" } else { "Copy commands" }).id("uninstall-copy").cursor_pointer().on_click(
-                    cx.listener(move |ui, _, w, cx| {
+                face(if u.copied { t("Copied") } else { t("Copy commands") })
+                    .id("uninstall-copy")
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |ui, _, w, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(commands.clone()));
                         ui.s.uninstall.copied = true;
                         ui.sync(w, cx);
-                    }),
-                )
+                    }))
             });
             let actions = row()
                 .flex_none()
@@ -180,7 +189,7 @@ impl Desktop {
                 .mt(px(5.5))
                 .gap(px(8.))
                 .children(commands)
-                .when(retry, |d| d.child(action(cx, "uninstall-retry", face("Try again"), State::retry_uninstall)));
+                .when(retry, |d| d.child(action(cx, "uninstall-retry", face(t("Try again")), State::retry_uninstall)));
             retry = false;
             let hex = row().size(px(16.)).justify_center().child(steps::status_hexagon(AMBER));
             rows = rows.child(
@@ -206,8 +215,8 @@ impl Desktop {
             .gap(px(8.))
             .mt(px(14.))
             .measure("uninstall-footer", cx)
-            .child(disk_note(format!("Freed {}", bytes(s.uninstall_freed()))))
-            .child(action(cx, "uninstall-quit", dialog_accept("Quit Basalt"), State::quit_uninstall));
+            .child(disk_note(tf("Freed {0}", &[&bytes(s.uninstall_freed())])))
+            .child(action(cx, "uninstall-quit", dialog_accept(t("Quit Basalt")), State::quit_uninstall));
         (rows.measure("uninstall-rows", cx), footer)
     }
 }

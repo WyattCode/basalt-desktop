@@ -1,4 +1,7 @@
-use crate::state::{Page, State, list, text};
+use crate::{
+    i18n::t,
+    state::{Page, State, list, text},
+};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +16,7 @@ impl State {
     pub fn can_switch(&mut self) -> bool {
         // the queue of a chat stays in the Agent; Salty's conversation ends here
         if !self.sending.is_empty() || self.waits(true) {
-            self.error = "Send or delete the message waiting in Salty before changing servers.".into();
+            self.error = t("Send or delete the message waiting in Salty before changing servers.").into();
             return false;
         }
         true

@@ -1,4 +1,9 @@
-use crate::{asking::Mode, entry::config, state::*};
+use crate::{
+    asking::Mode,
+    entry::config,
+    i18n::{t, tf},
+    state::*,
+};
 use serde_json::{Value as V, json};
 use std::{fs, path::PathBuf};
 
@@ -31,7 +36,7 @@ impl State {
             Ok(b) => match serde_json::from_slice::<V>(&b) {
                 Ok(v) if v.is_object() && (v["thinking"].is_null() || v["thinking"].is_object()) => v,
                 _ => {
-                    self.error = "The saved chat preferences could not be read.".into();
+                    self.error = t("The saved chat preferences could not be read.").into();
                     return;
                 }
             },
@@ -85,7 +90,7 @@ impl State {
             self.focus = Some("message");
             self.resume_due();
         } else {
-            self.error = "The model list changed. Choose a model again.".into()
+            self.error = t("The model list changed. Choose a model again.").into()
         }
     }
     pub fn model_coming(&self) -> bool {
@@ -99,20 +104,21 @@ impl State {
     }
     pub fn message_hint(&self) -> String {
         if !crate::chat::held(&self.chat.turns).is_empty() {
-            return "Answer the request above first".into();
+            return t("Answer the request above first").into();
         }
         if self.chat.folder.is_null() {
-            return "Pick a folder to start".into();
+            return t("Pick a folder to start").into();
         }
         if !crate::asking::questions(&self.chat).is_empty() {
-            return "Or answer in your own words".into();
+            return t("Or answer in your own words").into();
         }
         let m = self.chat_model();
         if m.is_empty() {
-            return if self.model_coming() { "Type now. It sends when the model is ready" } else { "Message" }.into();
+            let hint = if self.model_coming() { t("Type now. It sends when the model is ready") } else { t("Message") };
+            return hint.into();
         }
         let title = m.split([' ', '_', '-']).next().filter(|n| !n.is_empty()).unwrap_or(m);
-        format!("Message {title}")
+        tf("Message {0}", &[&title])
     }
     pub fn model_images(&self, id: &str) -> Option<bool> {
         let row = list(&self.frame["models"]).iter().find(|m| m["id"] == id)?;
@@ -131,9 +137,9 @@ impl State {
         };
         let off = entry.is_some_and(|e| e["vision"].is_null() || e["vision"] == "off");
         if off && list(&model["input"]).iter().any(|v| v == "image") {
-            "Vision is switched off for this model. Switch it on in the model’s settings, on the Models page.".into()
+            t("Vision is switched off for this model. Switch it on in the model’s settings, on the Models page.").into()
         } else {
-            "The selected model does not read images.".into()
+            t("The selected model does not read images.").into()
         }
     }
     // /v1/models is the engine's list. The Manager's /m/v1/models is the pack catalog.

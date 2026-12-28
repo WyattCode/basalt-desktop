@@ -1,7 +1,7 @@
 //! The mode a chat works in, and what waits for the user above the message box once a reply has ended: a question of the
 //! model with answers to pick, or a plan to go ahead with. Both are read from the chat's turns, so they are there again
 //! after a restart.
-use crate::{chat::Conversation, state::*};
+use crate::{chat::Conversation, i18n::t, state::*};
 use serde_json::{Value as V, json};
 use std::time::{Duration, Instant};
 
@@ -189,7 +189,7 @@ impl State {
     }
     fn give_answer(&mut self, picked: Vec<usize>) {
         if self.chat_model().is_empty() && !self.model_coming() {
-            self.error = "Choose a model in Models or start the engine before sending.".into();
+            self.error = t("Choose a model in Models or start the engine before sending.").into();
             return;
         }
         self.chat.asking.picked = Some(picked);

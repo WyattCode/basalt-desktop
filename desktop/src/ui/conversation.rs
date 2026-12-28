@@ -1,5 +1,8 @@
 use super::{shell::*, *};
-use basalt_desktop::chat::{edit_key, held};
+use basalt_desktop::{
+    chat::{edit_key, held, shown_title},
+    i18n::{t, tf, tm},
+};
 /// What a conversation says as a whole: that a step waits for an answer, and how full the context is.
 pub(super) struct Read {
     waits: bool,
@@ -20,41 +23,54 @@ fn message_action(name: &'static str) -> Div {
                 .group_hover("message-action", |d| d.text_color(rgb(0xe9eaec))),
         )
 }
+/// One of Salty's suggestions as it is shown; what a click sends stays as the Agent wrote it.
+fn shown_question(q: &str) -> String {
+    // too little of this one is fixed for `tm` to know it
+    match q.strip_prefix("Set up ") {
+        Some(model) => tf("Set up {0}", &[&model]),
+        None => tm(q).into_owned(),
+    }
+}
 /// Names an icon under a message while the pointer rests on it.
 fn named(icon: Stateful<Div>, name: &'static str) -> Stateful<Div> {
-    icon.debug_selector(move || format!("message-{name}")).tooltip(move |_, cx| cx.new(|_| Tip(name.into())).into())
+    icon.debug_selector(move || format!("message-{name}")).tooltip(move |_, cx| cx.new(|_| Tip(t(name).into())).into())
 }
 impl Desktop {
     pub(super) fn turn(&self, salty: bool, i: usize, end: usize, place: select::Place, width: f32, cx: &Cx) -> Div {
         let c = self.s.conv(salty);
-        let t = &c.turns[i];
-        let mine = t["role"] == "user";
-        let content =
-            if mine { text(&t["content"]) } else { markdown::split(text(&t["reasoning"]), text(&t["content"])).1 }
-                .to_owned();
+        let turn = &c.turns[i];
+        let mine = turn["role"] == "user";
+        let content = if mine {
+            text(&turn["content"])
+        } else {
+            markdown::split(text(&turn["reasoning"]), text(&turn["content"])).1
+        }
+        .to_owned();
         let mut d =
             col().group("turn").w_full().flex_none().gap(px(if salty { 4. } else { 6. })).when(mine, |d| d.items_end());
-        if mine && !list(&t["files"]).is_empty() {
-            d = d.child(attachments::sent(list(&t["files"]), &format!("{}-{i}", c.id), cx))
+        if mine && !list(&turn["files"]).is_empty() {
+            d = d.child(attachments::sent(list(&turn["files"]), &format!("{}-{i}", c.id), cx))
         }
         if mine && c.edit == Some(i) {
             let key = edit_key(salty);
             return d.child(div().w_full().child(self.field(key))).child(
                 row()
                     .flex_wrap()
-                    .child(label("Sending again replaces the reply and everything after it.", 13., SOFT))
-                    .child(action(cx, ("cancel-edit", salty as usize), control("", "Cancel"), move |s| {
+                    .child(label(t("Sending again replaces the reply and everything after it."), 13., SOFT))
+                    .child(action(cx, ("cancel-edit", salty as usize), control("", t("Cancel")), move |s| {
                         s.cancel_edit(salty)
                     }))
                     .child(if self.s.can_edit_send(salty) {
-                        action(cx, ("submit-edit", salty as usize), control("", "Send"), move |s| s.submit_edit(salty))
-                            .into_any_element()
+                        action(cx, ("submit-edit", salty as usize), control("", t("Send")), move |s| {
+                            s.submit_edit(salty)
+                        })
+                        .into_any_element()
                     } else {
-                        label("Send", 14., SOFT).into_any_element()
+                        label(t("Send"), 14., SOFT).into_any_element()
                     }),
             );
         }
-        if !content.is_empty() || mine || t["error"].is_string() || t["stopped"] == true {
+        if !content.is_empty() || mine || turn["error"].is_string() || turn["stopped"] == true {
             d = d
                 .child(if mine {
                     select::selectable(&place, content.clone(), if salty { 14. } else { 15. }, 0xe9eaec)
@@ -94,7 +110,7 @@ impl Desktop {
                                     .cursor_pointer()
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                     .on_click(cx.listener(move |ui, _, _, cx| {
-                                        ui.copy_text(content.clone(), "Copied.", cx);
+                                        ui.copy_text(content.clone(), t("Copied."), cx);
                                     })),
                                 "Copy",
                             ))
@@ -113,25 +129,28 @@ impl Desktop {
                                 d.child(named(branch, "Branch: opens a copy of the chat up to here"))
                             })
                             // Salty's replies have their speed on a line of its own.
-                            .when(!salty, |d| d.child(label(text(&t["stats"]).to_owned(), 12., SOFT))),
+                            .when(!salty, |d| d.child(label(replies::shown_stats(text(&turn["stats"])), 12., SOFT))),
                     )
                 });
         }
         d.when(!mine && i + 1 == c.turns.len(), |d| d.measure(if salty { "salty-last" } else { "chat-last" }, cx))
-            .when(t["error"].is_string(), |d| {
+            .when(turn["error"].is_string(), |d| {
                 let again = !mine && i + 1 == c.turns.len() && !c.streaming && !self.s.waits(salty);
                 d.child(
                     row()
                         .gap(px(8.))
-                        .child(select::selectable(&place.at(1), text(&t["error"]).to_owned(), 14., RED).min_w_0())
+                        .child(
+                            select::selectable(&place.at(1), replies::shown_error(text(&turn["error"])), 14., RED)
+                                .min_w_0(),
+                        )
                         .when(again, |d| {
                             let id = if salty { "salty-retry" } else { "retry" };
-                            let face = control("redo", "Retry").flex_none().debug_selector(move || id.into());
+                            let face = control("redo", t("Retry")).flex_none().debug_selector(move || id.into());
                             d.child(action(cx, id, face, move |s| s.regenerate(salty, i)))
                         }),
                 )
             })
-            .when(t["stopped"] == true, |d| d.child(label("Stopped", 13., SOFT)))
+            .when(turn["stopped"] == true, |d| d.child(label(t("Stopped"), 13., SOFT)))
     }
     pub fn conversation(&self, salty: bool, window: &Window, cx: &Cx) -> Div {
         let height = f32::from(window.viewport_size().height);
@@ -251,7 +270,7 @@ impl Desktop {
                     let files =
                         paths.paths().iter().filter_map(|path| path.to_str().map(str::to_owned)).collect::<Vec<_>>();
                     if files.len() != paths.paths().len() {
-                        ui.s.error = "The file path is not valid UTF-8.".into();
+                        ui.s.error = t("The file path is not valid UTF-8.").into();
                     }
                     ui.s.attach_many(files);
                     ui.sync(w, cx)
@@ -266,10 +285,11 @@ impl Desktop {
             let (title, snippet, folder) = hit
                 .map(|v| (text(&v["title"]), text(&v["snippet"]), text(&v["folder"]["name"])))
                 .unwrap_or(("New chat", "", ""));
+            let title = shown_title(title).into_owned();
             let body = col()
                 .min_w_0()
                 .flex_1()
-                .child(label(title.to_owned(), 14., FG).truncate())
+                .child(label(title, 14., FG).truncate())
                 .when(!snippet.is_empty(), |d| d.child(label(snippet.to_owned(), 13., SOFT).truncate()));
             let d = row()
                 .rounded_md()
@@ -283,7 +303,7 @@ impl Desktop {
             action(cx, ("result", i), d, move |s| s.open_result(i))
         });
         (
-            "Search chats".into(),
+            t("Search chats").into(),
             col()
                 .gap(px(8.))
                 .child(self.field("query"))
@@ -303,14 +323,14 @@ impl Desktop {
             .child(div().mb(px(6.75)).flex_none().child(self.stage.slot()));
         if s.model().is_empty() {
             if s.config["text"].is_string() && !s.configured() {
-                return body.child(label("Salty needs a model. The server needs a model before it can start. Add one on the Models page.", 14., SOFT).text_center().line_height(px(21.7)).mb(px(16.))).child(button(
+                return body.child(label(t("Salty needs a model. The server needs a model before it can start. Add one on the Models page."), 14., SOFT).text_center().line_height(px(21.7)).mb(px(16.))).child(button(
                     cx,
-                    "Open Models",
+                    t("Open Models"),
                     |s| s.go(Page::Models),
                 ));
             }
             body = body.child(
-                label(format!("Salty needs a model running on {}.", s.name()), 14., SOFT)
+                label(tf("Salty needs a model running on {0}.", &[&s.name()]), 14., SOFT)
                     .text_center()
                     .line_height(px(21.7))
                     .mb(px(16.)),
@@ -320,45 +340,47 @@ impl Desktop {
                 && !matches!(text(&s.server["state"]), "running" | "starting")
                 && s.data("engine-busy") != true
             {
-                body = body.child(button(cx, "Start the engine", State::start_engine));
+                body = body.child(button(cx, t("Start the engine"), State::start_engine));
             }
             return body;
         }
-        body.child(head("Ask me about Basalt.").text_color(rgb(0xe9eaec)).mt(px(8.)).mb(px(6.)).line_height(px(23.75)))
-            .child(
-                label(
-                    format!(
-                        "I read the live state of {} and Basalt's docs, and suggest config changes for you to save.",
-                        s.name()
-                    ),
-                    14.,
-                    SOFT,
-                )
-                .line_height(px(21.7))
-                .text_center()
-                .mb(px(16.)),
+        body.child(
+            head(t("Ask me about Basalt.")).text_color(rgb(0xe9eaec)).mt(px(8.)).mb(px(6.)).line_height(px(23.75)),
+        )
+        .child(
+            label(
+                tf(
+                    "I read the live state of {0} and Basalt's docs, and suggest config changes for you to save.",
+                    &[&s.name()],
+                ),
+                14.,
+                SOFT,
             )
-            .children(s.greeting.questions().into_iter().enumerate().map(|(i, q)| {
-                let q = q.to_owned();
-                action(
-                    cx,
-                    ("salty-suggestion", i),
-                    label(q.clone(), 14., 0xe9eaec)
-                        .measure(if i == 0 { "salty-first" } else { "salty-second" }, cx)
-                        .w_full()
-                        .line_height(px(21.7))
-                        .px(px(14.))
-                        .py(px(10.))
-                        .mb(px(8.))
-                        .rounded(px(8.))
-                        .bg(rgb(CARD))
-                        .hover(|d| d.bg(rgb(0x1e1f23))),
-                    move |s| s.ask_salty(&q),
-                )
-            }))
-            .when_some(s.greeting.error.as_deref(), |d, e| {
-                d.child(label(e.to_owned(), 13., SOFT)).child(button(cx, "Retry", State::greet_salty))
-            })
+            .line_height(px(21.7))
+            .text_center()
+            .mb(px(16.)),
+        )
+        .children(s.greeting.questions().into_iter().enumerate().map(|(i, q)| {
+            let q = q.to_owned();
+            action(
+                cx,
+                ("salty-suggestion", i),
+                label(shown_question(&q), 14., 0xe9eaec)
+                    .measure(if i == 0 { "salty-first" } else { "salty-second" }, cx)
+                    .w_full()
+                    .line_height(px(21.7))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .mb(px(8.))
+                    .rounded(px(8.))
+                    .bg(rgb(CARD))
+                    .hover(|d| d.bg(rgb(0x1e1f23))),
+                move |s| s.ask_salty(&q),
+            )
+        }))
+        .when_some(s.greeting.error.as_deref(), |d, e| {
+            d.child(label(tm(e).into_owned(), 13., SOFT)).child(button(cx, t("Retry"), State::greet_salty))
+        })
     }
 }
 

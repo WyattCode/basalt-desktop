@@ -1,6 +1,9 @@
 //! Only a signed, stable Desktop release can name a package. Velopack handles installation after exit.
 use super::*;
-use crate::bundle::LOCAL;
+use crate::{
+    bundle::LOCAL,
+    i18n::{t, tf},
+};
 use minisign::{PublicKey, SignatureBox};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -23,7 +26,7 @@ const STALL: Duration = Duration::from_secs(60);
 async fn moving<T>(step: impl std::future::Future<Output = reqwest::Result<T>>, limit: Duration) -> Result<T> {
     match tokio::time::timeout(limit, step).await {
         Ok(result) => Ok(result?),
-        Err(_) => bail!("The download stalled. Basalt tries again later."),
+        Err(_) => bail!(t("The download stalled. Basalt tries again later.")),
     }
 }
 
@@ -40,26 +43,26 @@ fn unpublished(e: &anyhow::Error) -> bool {
 fn friendly(e: &anyhow::Error) -> String {
     let Some(http) = http_error(e) else { return message(e) };
     match http.status() {
-        Some(status) => format!("The update server answered {}. Basalt tries again later.", status.as_u16()),
-        None => "Couldn’t reach the update server".into(),
+        Some(status) => tf("The update server answered {0}. Basalt tries again later.", &[&status.as_u16()]),
+        None => t("Couldn’t reach the update server").into(),
     }
 }
 
 fn select(data: &[u8], signature: &[u8], key: &PublicKey) -> Result<Option<VelopackAsset>> {
     let signature = SignatureBox::from_string(std::str::from_utf8(signature)?)?;
     minisign::verify(key, &signature, Cursor::new(data), true, false, false)
-        .context("The Desktop update signature is invalid.")?;
+        .context(t("The Desktop update signature is invalid."))?;
     let doc: V = serde_json::from_slice(data)?;
-    ensure!(doc["product"] == "basalt-desktop", "Wrong release product.");
+    ensure!(doc["product"] == "basalt-desktop", t("Wrong release product."));
     let version = Version::parse(text(&doc["version"]))?;
-    ensure!(version.pre.is_empty() && version.build.is_empty(), "Expected a stable release.");
+    ensure!(version.pre.is_empty() && version.build.is_empty(), t("Expected a stable release."));
     if version <= Version::parse(VERSION)? {
         return Ok(None);
     }
     let name = format!("{ID}-{version}-{LOCAL}-full.nupkg");
     let mut matching = list(&doc["artifacts"]).iter().filter(|a| a["name"] == name);
-    let artifact = matching.next().context("This release has no update for this computer.")?;
-    ensure!(matching.next().is_none(), "Duplicate Desktop package.");
+    let artifact = matching.next().context(t("This release has no update for this computer."))?;
+    ensure!(matching.next().is_none(), t("Duplicate Desktop package."));
     let sha = text(&artifact["sha256"]);
     let size = artifact["size"].as_u64().unwrap_or_default();
     ensure!(
@@ -68,7 +71,7 @@ fn select(data: &[u8], signature: &[u8], key: &PublicKey) -> Result<Option<Velop
             && sha.len() == 64
             && sha.bytes().all(|c| c.is_ascii_hexdigit())
             && (1..=1024 * 1024 * 1024).contains(&size),
-        "Invalid Desktop package metadata."
+        t("Invalid Desktop package metadata.")
     );
     Ok(Some(VelopackAsset {
         PackageId: ID.into(),
@@ -83,7 +86,7 @@ fn select(data: &[u8], signature: &[u8], key: &PublicKey) -> Result<Option<Velop
 
 fn verify(path: &Path, asset: &VelopackAsset) -> Result<()> {
     let meta = path.symlink_metadata()?;
-    ensure!(meta.is_file() && meta.len() == asset.Size, "Unexpected update size.");
+    ensure!(meta.is_file() && meta.len() == asset.Size, t("Unexpected update size."));
     let mut sha = Sha256::new();
     use std::io::Read;
     let mut file = fs::File::open(path)?;
@@ -95,7 +98,7 @@ fn verify(path: &Path, asset: &VelopackAsset) -> Result<()> {
         }
         sha.update(&chunk[..n]);
     }
-    ensure!(hex::encode(sha.finalize()) == asset.SHA256, "Damaged Desktop update. Check again.");
+    ensure!(hex::encode(sha.finalize()) == asset.SHA256, t("Damaged Desktop update. Check again."));
     Ok(())
 }
 
@@ -104,7 +107,7 @@ async fn metadata(client: &reqwest::Client, file: &str, limit: usize) -> Result<
     let mut response = client.get(url).timeout(Duration::from_secs(30)).send().await?.error_for_status()?;
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        ensure!(data.len() + chunk.len() <= limit, "Oversized update metadata.");
+        ensure!(data.len() + chunk.len() <= limit, t("Oversized update metadata."));
         data.extend_from_slice(&chunk);
     }
     Ok(data)
@@ -112,17 +115,17 @@ async fn metadata(client: &reqwest::Client, file: &str, limit: usize) -> Result<
 
 fn installation() -> Result<(PathBuf, Option<VelopackLocatorConfig>)> {
     let app = auto_locate_app_manifest(LocationContext::FromCurrentExe)
-        .context("Install the packaged release of Basalt to enable updates.")?;
+        .context(t("Install the packaged release of Basalt to enable updates."))?;
     ensure!(
         app.get_manifest_id() == ID
             && app.get_manifest_version() == Version::parse(VERSION)?
             && app.get_manifest_channel() == LOCAL,
-        "This installation does not match this build."
+        t("This installation does not match this build.")
     );
     #[cfg(target_os = "linux")]
     {
         // Velopack defaults to a shared /var/tmp directory. Isolate downloads, locks and cleanup by user.
-        let dir = dirs::cache_dir().context("Cannot locate the update cache.")?.join("basalt-desktop/updates");
+        let dir = dirs::cache_dir().context(t("Cannot locate the update cache."))?.join("basalt-desktop/updates");
         let config = VelopackLocatorConfig {
             RootAppDir: app.get_appimage_path(),
             UpdateExePath: app.get_update_path(),
@@ -191,7 +194,7 @@ impl Updates {
     /// and fails while anything of this installation still runs, so it starts only once those have exited.
     pub fn request_restart(&self) -> Result<()> {
         let slot = self.0.lock().unwrap();
-        let update = slot.as_ref().context("No verified Desktop update is ready.")?;
+        let update = slot.as_ref().context(t("No verified Desktop update is ready."))?;
         verify(&update.file, &update.asset)?;
         self.1.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())
@@ -241,7 +244,7 @@ impl Host {
             while let Some(chunk) = moving(response.chunk(), STALL).await? {
                 use tokio::io::AsyncWriteExt;
                 bytes += chunk.len() as u64;
-                ensure!(bytes <= asset.Size, "Desktop update exceeds signed size.");
+                ensure!(bytes <= asset.Size, t("Desktop update exceeds signed size."));
                 dest.write_all(&chunk).await?;
                 let percent = bytes * 100 / asset.Size;
                 if progress != Some(percent) {
@@ -256,7 +259,7 @@ impl Host {
         }
         let pending = tokio::task::spawn_blocking(move || Pending::stage(dir, asset)).await??;
         let mut slot = self.updates.0.lock().unwrap();
-        ensure!(!self.removing(), "Basalt is being removed.");
+        ensure!(!self.removing(), t("Basalt is being removed."));
         *slot = Some(pending);
         Ok(json!({"state":"ready","version":version}))
     }

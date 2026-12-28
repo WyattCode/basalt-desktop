@@ -1,7 +1,10 @@
 //! The commands that run in the background, above the message box: what runs and for how long, its last line, where a
 //! server answers, its output and Stop. And the question before quitting ends them.
 use super::{dialog::*, shell::*, *};
-use basalt_desktop::jobs::{now, ran};
+use basalt_desktop::{
+    i18n::{t, tf},
+    jobs::{now, ran},
+};
 
 /// More than this many are shown when asked for.
 const ROWS: usize = 3;
@@ -90,7 +93,7 @@ impl Desktop {
         let all = s.data(&key) == true;
         let shown = if all { jobs.len() } else { jobs.len().min(ROWS) };
         let more = (jobs.len() > ROWS).then(|| {
-            let title = if all { "Show fewer".to_owned() } else { format!("{} more", jobs.len() - ROWS) };
+            let title = if all { t("Show fewer").to_owned() } else { tf("{0} more", &[&(jobs.len() - ROWS)]) };
             let face = row()
                 .h(px(28.))
                 .px(px(10.))
@@ -184,20 +187,20 @@ impl Desktop {
             .child(toggle)
             .children(url)
             .child(
-                label(if stopping { "Stopping".into() } else { ran(job, now()) }, 12.5, DIM)
+                label(if stopping { t("Stopping").into() } else { ran(job, now()) }, 12.5, DIM)
                     .flex_none()
                     .debug_selector(|| "job-time".into()),
             )
             .child(
                 row()
                     .flex_none()
-                    .child(tool(cx, format!("job-output-{id}"), "file", "Open the whole output", move |s| {
+                    .child(tool(cx, format!("job-output-{id}"), "file", t("Open the whole output"), move |s| {
                         s.open_output(&output)
                     }))
                     .child(if stopping {
                         div().size(px(26.)).into_any_element()
                     } else {
-                        tool(cx, format!("job-stop-{id}"), "stop", "Stop", move |s| s.stop_job(&stop))
+                        tool(cx, format!("job-stop-{id}"), "stop", t("Stop"), move |s| s.stop_job(&stop))
                             .into_any_element()
                     }),
             );
@@ -217,10 +220,12 @@ impl Desktop {
         let (one, two) = (call.to_owned(), call.to_owned());
         row()
             .flex_none()
-            .child(tool(cx, "command-aside".into(), "min", "Move to the background", move |s| {
+            .child(tool(cx, "command-aside".into(), "min", t("Move to the background"), move |s| {
                 s.release_command(&one, false)
             }))
-            .child(tool(cx, "command-stop".into(), "stop", "Stop this command", move |s| s.release_command(&two, true)))
+            .child(tool(cx, "command-stop".into(), "stop", t("Stop this command"), move |s| {
+                s.release_command(&two, true)
+            }))
     }
 
     /// Quitting ends what runs in the background, so it asks first.
@@ -228,16 +233,16 @@ impl Desktop {
         let jobs = self.s.all_jobs();
         let one = jobs.len() == 1;
         let title = if one {
-            "A command is still running".to_owned()
+            t("A command is still running").to_owned()
         } else {
-            format!("{} commands are still running", jobs.len())
+            tf("{0} commands are still running", &[&jobs.len()])
         };
         let restart = self.s.restarts_after_jobs();
         let confirm = match (one, restart) {
-            (true, false) => "Stop it and quit",
-            (false, false) => "Stop them and quit",
-            (true, true) => "Stop it and restart",
-            (false, true) => "Stop them and restart",
+            (true, false) => t("Stop it and quit"),
+            (false, false) => t("Stop them and quit"),
+            (true, true) => t("Stop it and restart"),
+            (false, true) => t("Stop them and restart"),
         };
         let mut list = col().mt(px(4.)).gap(px(6.)).children(jobs.iter().take(NAMED).map(|j| {
             row().gap(px(10.)).min_w_0().child(steps::status_hexagon(GREEN)).child(ellipsized(
@@ -248,10 +253,14 @@ impl Desktop {
             ))
         }));
         if jobs.len() > NAMED {
-            list = list.child(label(format!("and {} more", jobs.len() - NAMED), 13., SOFT));
+            list = list.child(label(tf("and {0} more", &[&(jobs.len() - NAMED)]), 13., SOFT));
         }
-        let summary = if restart { "They end when Basalt restarts." } else { "They end when Basalt quits." };
-        let summary = if one { summary.replace("They end", "It ends") } else { summary.to_owned() };
+        let summary = match (one, restart) {
+            (true, false) => t("It ends when Basalt quits."),
+            (false, false) => t("They end when Basalt quits."),
+            (true, true) => t("It ends when Basalt restarts."),
+            (false, true) => t("They end when Basalt restarts."),
+        };
         DialogPrompt::new(title, summary, confirm, State::quit_with_jobs).child(list).show(&self.s, cx)
     }
 }

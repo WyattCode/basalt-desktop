@@ -1,4 +1,5 @@
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tf, tm};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 const DIM: u32 = 0x84878e;
@@ -59,7 +60,7 @@ fn save_file(s: &State, cx: &mut Cx) {
         };
         if let Err(e) = result {
             let _ = this.update(cx, |ui, cx| {
-                ui.s.error = format!("Could not save the file. {e}");
+                ui.s.error = tf("Could not save the file. {0}", &[&tm(&e)]);
                 ui.sync_toast(cx);
                 cx.notify()
             });
@@ -85,7 +86,7 @@ impl Desktop {
         let (header, body) = match s.panel {
             Panel::Salty => (
                 header.justify_end().when(!s.salty.turns.is_empty(), |d| {
-                    d.child(panel_button(cx, "new-salty", "plus", "New conversation", false, State::reset_salty))
+                    d.child(panel_button(cx, "new-salty", "plus", t("New conversation"), false, State::reset_salty))
                 }),
                 self.conversation(true, window, cx),
             ),
@@ -97,7 +98,7 @@ impl Desktop {
                 let h = header
                     .child(icon("folder").size(px(16.)).text_color(rgb(DIM)))
                     .child(
-                        label(if folder.is_empty() { "Files".into() } else { folder.to_owned() }, 14., 0xe9eaec)
+                        label(if folder.is_empty() { t("Files").into() } else { folder.to_owned() }, 14., 0xe9eaec)
                             .font_family("BasaltMedium")
                             .truncate(),
                     )
@@ -127,7 +128,7 @@ impl Desktop {
         parts.insert(0, text(&s.chat.folder["name"]));
         let dir = parts.join(" / ");
         let (dir, name) = match s.open_output_name() {
-            Some(run) => ("Output".to_owned(), run),
+            Some(run) => (t("Output").to_owned(), run),
             None => (dir, name),
         };
         let full = format!("{dir} / {name}");
@@ -151,32 +152,33 @@ impl Desktop {
         let mut tools = row().flex_none().gap(px(2.));
         if loaded && (svg || html) {
             let (symbol, title) = if !source {
-                ("code", "Show the code")
+                ("code", t("Show the code"))
             } else if svg {
-                ("image", "Show the image")
+                ("image", t("Show the image"))
             } else {
-                ("eye", "Show the preview")
+                ("eye", t("Show the preview"))
             };
             tools = tools.child(panel_button(cx, "view-source", symbol, title, false, move |s| {
                 s.cache.insert("view-source".into(), json!(!source));
             }));
         }
         if loaded && html && !source {
-            tools = tools.child(panel_button(cx, "reload-preview", "redo", "Reload", false, |s| {
+            tools = tools.child(panel_button(cx, "reload-preview", "redo", t("Reload"), false, |s| {
                 s.open_file(s.field("view-path").into())
             }));
         }
         if loaded && (!image || svg) {
-            tools = tools.child(panel_tool(cx, "file-copy", "copy", "Copy contents", false, |ui, cx| {
-                ui.copy_text(text(&ui.s.data("viewer")["text"]).to_owned(), "Copied.", cx)
+            tools = tools.child(panel_tool(cx, "file-copy", "copy", t("Copy contents"), false, |ui, cx| {
+                ui.copy_text(text(&ui.s.data("viewer")["text"]).to_owned(), t("Copied."), cx)
             }));
         }
         if loaded {
-            tools = tools.child(panel_tool(cx, "file-save", "dl", "Save a copy", false, |ui, cx| save_file(&ui.s, cx)));
+            tools =
+                tools.child(panel_tool(cx, "file-save", "dl", t("Save a copy"), false, |ui, cx| save_file(&ui.s, cx)));
         }
         header
             .pl(px(8.))
-            .child(panel_button(cx, "files-back", "back", "Back to files", false, back))
+            .child(panel_button(cx, "files-back", "back", t("Back to files"), false, back))
             .child(crumb)
             .child(tools)
             .when(loaded && (source || (!image && !html)), |d| {
@@ -184,7 +186,7 @@ impl Desktop {
                     cx,
                     "file-attach",
                     "plus",
-                    "Add to chat",
+                    t("Add to chat"),
                     false,
                     State::attach_viewer,
                 )))
@@ -199,10 +201,10 @@ impl Desktop {
             body.items_center().justify_center().child(label(message, 14., DIM).text_center().px(px(20.)))
         };
         if let Some(e) = v["error"].as_str() {
-            return message(area, e.into());
+            return message(area, tm(e).into_owned());
         }
         if v["too_large"] == true {
-            return message(area, format!("Too large to preview, {}", file_size(number(&v["size"]))));
+            return message(area, tf("Too large to preview, {0}", &[&file_size(number(&v["size"]))]));
         }
         if s.data("view-source") != true {
             #[cfg(target_os = "macos")]
@@ -212,7 +214,9 @@ impl Desktop {
             if v["base64"].is_string() {
                 let picture = match self.file_image.result.as_ref() {
                     Some(Ok(image)) => image,
-                    Some(Err(e)) => return message(area, format!("Could not preview this image. {e}")),
+                    Some(Err(e)) => {
+                        return message(area, tf("Could not preview this image. {0}", &[&tm(&e.to_string())]));
+                    }
                     None => return area,
                 };
                 let fitted = picture.fitted(preview_width(compact), height - 52. - 44. - 12. - 24. - 19.375 - 8., 2.);
@@ -231,7 +235,7 @@ impl Desktop {
                     .gap(px(8.))
                     .child(
                         action(cx, "project-image", tile, |s| s.modal = Some("file-zoom".into()))
-                            .tooltip(|_, cx| cx.new(|_| Tip("Open full size".into())).into()),
+                            .tooltip(|_, cx| cx.new(|_| Tip(t("Open full size").into())).into()),
                     )
                     .child(label(meta, 12.5, DIM).line_height(px(19.375)).measure("file-meta", cx));
             }
@@ -266,7 +270,7 @@ impl Desktop {
         if rows.is_empty() && (s.chat.folder.is_null() || !s.data("tree").is_null()) {
             body = body.child(
                 label(
-                    if s.chat.folder.is_null() { "Pick the chat's folder first" } else { "This folder is empty" },
+                    if s.chat.folder.is_null() { t("Pick the chat's folder first") } else { t("This folder is empty") },
                     14.,
                     DIM,
                 )
@@ -328,7 +332,7 @@ fn tree_row(i: usize, entry: &TreeRow, cx: &Cx) -> Stateful<Div> {
                         .when(removed > 0, |d| d.child(label(format!("−{removed}"), 12., 0xe9eaec))),
                 )
             } else {
-                d.child(label(if c["code"] == "U" { "new" } else { "changed" }, 12., 0xe9eaec))
+                d.child(label(if c["code"] == "U" { t("new") } else { t("changed") }, 12., 0xe9eaec))
             }
         });
     action(cx, ("file", i), line, move |s| if dir { s.toggle_dir(path.clone()) } else { s.open_file(path.clone()) })

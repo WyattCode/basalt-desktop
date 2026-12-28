@@ -1,9 +1,12 @@
 //! Salty on the text fields: who he is to the window, where he stands, and how he is drawn. The rest of the window is a
 //! cached view, so his frames cost only himself.
 use super::*;
-use basalt_desktop::buddy::{
-    Mind, Mood, Place,
-    trip::{Event, Phase, Site, Trip},
+use basalt_desktop::{
+    buddy::{
+        Mind, Mood, Place,
+        trip::{Event, Phase, Site, Trip},
+    },
+    i18n::t,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -482,7 +485,7 @@ impl Render for Buddy {
         let (scale, k) = (window.scale_factor(), self.k as f32);
         let bubble = self.says.as_ref().filter(|_| self.there() && !self.covered && !self.big()).map(|(words, _)| {
             let right = f32::from(window.viewport_size().width) - (self.x - 26. * k) / scale;
-            label(*words, 13., FG)
+            label(t(words), 13., FG)
                 .absolute()
                 .right(px(right))
                 .top(px((self.y - 40. * k) / scale))

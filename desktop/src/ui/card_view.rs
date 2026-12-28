@@ -1,5 +1,8 @@
 use super::{shell::*, *};
-use basalt_desktop::card;
+use basalt_desktop::{
+    card,
+    i18n::{t, tf, tm},
+};
 use std::sync::LazyLock;
 
 // The buttons rest over the image. This small alpha mask stays in the window
@@ -113,7 +116,7 @@ impl Desktop {
                             ui.card.last = pose;
                         }
                     }
-                    Err(e) => ui.card.note = format!("Could not draw the card. {e}"),
+                    Err(e) => ui.card.note = tf("Could not draw the card. {0}", &[&tm(&e)]),
                 }
                 cx.notify();
             });
@@ -155,7 +158,7 @@ impl Desktop {
                     cx.background_executor()
                         .spawn(async move {
                             std::fs::write(&path, bytes.bytes())
-                                .map(|_| format!("Saved to {}", path.display()))
+                                .map(|_| tf("Saved to {0}", &[&path.display()]))
                                 .map_err(|e| e.to_string())
                         })
                         .await
@@ -165,7 +168,7 @@ impl Desktop {
             };
             let _ = this.update(cx, |ui, cx| {
                 if ui.card.png.as_ref().is_some_and(|p| Arc::ptr_eq(p, &image)) {
-                    ui.card.note = result.unwrap_or_else(|e| format!("Could not save the card. {e}"));
+                    ui.card.note = result.unwrap_or_else(|e| tf("Could not save the card. {0}", &[&e]));
                     cx.notify()
                 }
             });
@@ -176,7 +179,7 @@ impl Desktop {
         let Some(png) = &self.card.png else { return };
         #[cfg(all(target_os = "linux", not(test)))]
         if let Err(e) = copy_png(png) {
-            self.card.note = format!("Could not copy the card. {e}");
+            self.card.note = tf("Could not copy the card. {0}", &[&e]);
             cx.notify();
             return;
         }
@@ -209,7 +212,7 @@ impl Desktop {
             div().flex_none().child(face).measure(id, cx).id(id).tab_index(0).cursor_pointer()
         };
         let (label, symbol) =
-            if self.card.copied.is_some() { ("Copied", "card-check") } else { ("Copy image", "card-copy") };
+            if self.card.copied.is_some() { (t("Copied"), "card-check") } else { (t("Copy image"), "card-copy") };
         let pad = if compact { 8. } else { 16. };
         let fade = px(if compact { 56. } else { 96. });
         row()
@@ -226,11 +229,11 @@ impl Desktop {
                 linear_color_stop(rgba(0x0c0f1200), 0.),
                 linear_color_stop(rgb(0x0c0f12), 0.4),
             )))
-            .child(button("again-card", "", "Run again").on_click(cx.listener(|ui, _, w, cx| {
+            .child(button("again-card", "", t("Run again")).on_click(cx.listener(|ui, _, w, cx| {
                 ui.s.prepare_benchmark();
                 ui.sync(w, cx);
             })))
-            .child(button("card-style", "card-swap", "Switch style").on_click(cx.listener(|ui, _, w, cx| {
+            .child(button("card-style", "card-swap", t("Switch style")).on_click(cx.listener(|ui, _, w, cx| {
                 if ui.card.task.is_some() {
                     return;
                 }
@@ -238,7 +241,7 @@ impl Desktop {
                 ui.draw_card(next, card_zoom(w), cx);
             })))
             .child(button("copy-card", symbol, label).on_click(cx.listener(|ui, _, _, cx| ui.copy_card(cx))))
-            .child(button("save-card", "card-down", "Save").on_click(cx.listener(|ui, _, _, cx| {
+            .child(button("save-card", "card-down", t("Save")).on_click(cx.listener(|ui, _, _, cx| {
                 if let Some(png) = ui.card.png.clone() {
                     ui.save_card(png, cx);
                 }
@@ -296,7 +299,7 @@ impl Desktop {
             .bg(rgb(0x0c0f12))
             .measure("bench-card", cx)
             .when(self.card.png.is_none() && self.card.task.is_some(), |d| {
-                d.child(row().absolute().inset_0().justify_center().child(label("Drawing the card…", 14., SOFT)))
+                d.child(row().absolute().inset_0().justify_center().child(label(t("Drawing the card…"), 14., SOFT)))
             })
             .when_some(self.card.preview.clone(), |d, preview| {
                 let face = div().absolute().inset_0().measure("bench-png", cx);
@@ -325,7 +328,7 @@ impl Desktop {
             )
             .child(face)
             .child(
-                label(note.clone(), 12.5, 0x84878e)
+                label(tm(note).into_owned(), 12.5, 0x84878e)
                     .line_height(px(17.5))
                     .min_h(px(18.))
                     .text_center()

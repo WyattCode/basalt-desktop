@@ -1,6 +1,7 @@
 //! A drawing is an untrusted document: a model writes it, or it comes with a project. `sketch` makes one that is still
 //! being written drawable, `read` and `affordable` refuse one that would take too much time or memory to draw.
 //! Nothing here runs a script, opens a file or asks the network, and neither does the renderer.
+use crate::i18n::t;
 use anyhow::{Result, ensure};
 use resvg::usvg::{self, roxmltree};
 use std::collections::HashMap;
@@ -28,7 +29,7 @@ pub const FILE: Limits = Limits { bytes: 32 << 20, nodes: 4e5, depth: 128, pixel
 pub fn on_own_stack<T: Send>(draw: impl FnOnce() -> Result<T> + Send) -> Result<T> {
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().name("drawing".into()).stack_size(8 << 20);
-        thread.spawn_scoped(scope, draw)?.join().unwrap_or_else(|_| anyhow::bail!("It could not be drawn."))
+        thread.spawn_scoped(scope, draw)?.join().unwrap_or_else(|_| anyhow::bail!(t("It could not be drawn.")))
     })
 }
 
@@ -284,9 +285,9 @@ fn points(value: &str) -> f64 {
 
 impl<'a> Weights<'a> {
     fn of(&mut self, n: Node<'a>, at: usize) -> Result<Extent> {
-        ensure!(at <= self.depth, "This drawing is nested too deeply to show.");
+        ensure!(at <= self.depth, t("This drawing is nested too deeply to show."));
         if let Some(known) = self.done.get(&n.id()) {
-            return known.ok_or_else(|| anyhow::anyhow!("This drawing refers to itself."));
+            return known.ok_or_else(|| anyhow::anyhow!(t("This drawing refers to itself.")));
         }
         self.done.insert(n.id(), None);
         let mut sum = Extent { nodes: 1., points: 0., height: 0 };
@@ -296,7 +297,7 @@ impl<'a> Weights<'a> {
                 continue;
             }
             // a matrix is applied whole to every pixel
-            ensure!(a.name() != "kernelMatrix" || a.value().len() < 1024, TOO_MUCH);
+            ensure!(a.name() != "kernelMatrix" || a.value().len() < 1024, t(TOO_MUCH));
             let link = a.name() == "href" && n.tag_name().name() != "a";
             let href = a.value().trim().strip_prefix('#').filter(|_| link);
             for id in href.into_iter().chain(urls(a.value()).filter(|_| !a.name().starts_with("marker"))) {
@@ -331,7 +332,7 @@ impl<'a> Weights<'a> {
 
 /// Read a drawing, unless it is over the limits: a few hundred bytes can stand for millions of elements.
 pub fn read(text: &str, limits: &Limits, resolvers: &usvg::Resolvers) -> Result<usvg::Tree> {
-    ensure!(text.len() <= limits.bytes, TOO_MUCH);
+    ensure!(text.len() <= limits.bytes, t(TOO_MUCH));
     let options =
         roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: 4 * limits.nodes as u32, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, options)?;
@@ -354,7 +355,7 @@ pub fn read(text: &str, limits: &Limits, resolvers: &usvg::Resolvers) -> Result<
     // a rule can apply to every element, and so does what it refers to
     let mut each = Extent { nodes: 1. + sheets.matches('{').count() as f64 / 16., points: 0., height: 0 };
     let refers: Vec<_> = urls(&sheets).collect();
-    ensure!(refers.len() <= 256, TOO_MUCH);
+    ensure!(refers.len() <= 256, t(TOO_MUCH));
     for id in refers {
         weights.add(&mut each, id, 1)?;
     }
@@ -367,8 +368,8 @@ pub fn read(text: &str, limits: &Limits, resolvers: &usvg::Resolvers) -> Result<
         nodes += copies * e.nodes;
         height = height.max(e.height);
     }
-    ensure!(nodes * each.nodes <= limits.nodes, TOO_MUCH);
-    ensure!(whole.height + each.height + height <= limits.depth, "This drawing is nested too deeply to show.");
+    ensure!(nodes * each.nodes <= limits.nodes, t(TOO_MUCH));
+    ensure!(whole.height + each.height + height <= limits.depth, t("This drawing is nested too deeply to show."));
     let options = usvg::Options { max_depth: 2 * limits.depth as u32, ..Default::default() };
     Ok(usvg::Tree::from_xmltree(&doc, &options, resolvers)?)
 }
@@ -390,7 +391,7 @@ impl Work {
 pub fn affordable(tree: &usvg::Tree, scale: f32, limits: &Limits) -> Result<()> {
     let room = f64::from(tree.size().width() * scale) * f64::from(tree.size().height() * scale);
     let work = group(tree.root(), room, f64::from(scale));
-    ensure!(work.pixels <= limits.pixels && work.memory <= limits.memory, TOO_MUCH);
+    ensure!(work.pixels <= limits.pixels && work.memory <= limits.memory, t(TOO_MUCH));
     Ok(())
 }
 

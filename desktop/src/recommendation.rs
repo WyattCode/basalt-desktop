@@ -1,19 +1,23 @@
-use crate::state::{Page, State, list, number, text};
+use crate::{
+    i18n::{t, tf},
+    state::{Page, State, list, number, text},
+};
 use serde_json::{Value, json};
 
 pub fn inputs(types: &Value) -> String {
     let words = list(types)
         .iter()
         .map(|v| match text(v) {
-            "text" => "Text",
-            "image" => "images",
+            "text" => t("Text"),
+            "image" => t("images"),
+            "video" => t("video"),
             other => other,
         })
         .collect::<Vec<_>>();
     match words.split_last() {
         None => String::new(),
         Some((last, [])) => last.to_string(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        Some((last, rest)) => tf("{0} and {1}", &[&rest.join(t(", ")), last]),
     }
 }
 
@@ -40,41 +44,56 @@ impl State {
         let speed = choice["speed_tps"]
             .as_f64()
             .filter(|n| *n > 0.)
-            .map(|n| format!(" at up to {n} tok/s"))
+            .map(|n| tf(" at up to {0} tok/s", &[&n]))
             .unwrap_or_default();
         let gpus = list(&self.setup.machine["gpus"]);
         let multi = gpus.len() > 1;
         let selected = text(&choice["entry"]["gpu"]).split(',').count();
         let together = selected > 1;
         let headline = if multi {
-            let same = gpus.iter().all(|g| g["name"] == gpus[0]["name"]);
-            let hardware = if same { format!("{card} cards") } else { "GPUs".to_owned() };
-            let subject = if selected == gpus.len() {
-                "Your".to_owned()
+            let (count, all) = (gpus.len(), selected == gpus.len());
+            if gpus.iter().all(|g| g["name"] == gpus[0]["name"]) {
+                if all {
+                    tf("Your {0} {1} cards can run {2}{3}.", &[&count, &card, &short, &speed])
+                } else if together {
+                    tf("{0} of your {1} {2} cards can run {3}{4}.", &[&selected, &count, &card, &short, &speed])
+                } else {
+                    tf("One of your {0} {1} cards can run {2}{3}.", &[&count, &card, &short, &speed])
+                }
+            } else if all {
+                tf("Your {0} GPUs can run {1}{2}.", &[&count, &short, &speed])
             } else if together {
-                format!("{selected} of your")
+                tf("{0} of your {1} GPUs can run {2}{3}.", &[&selected, &count, &short, &speed])
             } else {
-                "One of your".to_owned()
-            };
-            format!("{subject} {} {hardware} can run {short}{speed}.", gpus.len())
+                tf("One of your {0} GPUs can run {1}{2}.", &[&count, &short, &speed])
+            }
         } else {
-            format!("Your {card} can run {short}{speed}.")
+            tf("Your {0} can run {1}{2}.", &[&card, &short, &speed])
         };
         let lead = if self.setup_pack().is_some() {
-            format!(
-                "{short} is already downloaded, so one click gets the engine and NVIDIA's libraries, each file checked."
+            tf(
+                "{0} is already downloaded, so one click gets the engine and NVIDIA's libraries, each file checked.",
+                &[&short],
             )
         } else if multi {
             if together {
-                "This setup uses your GPUs together. You can check other GPU layouts in Models after setup.".to_owned()
+                t("This setup uses your GPUs together. You can check other GPU layouts in Models after setup.")
+                    .to_owned()
             } else {
-                format!("This setup uses one {card}. You can check which models fit across GPUs in Models after setup.")
+                tf(
+                    "This setup uses one {0}. You can check which models fit across GPUs in Models after setup.",
+                    &[&card],
+                )
             }
+        } else if self.setup.pick == 0 {
+            tf(
+                "The fastest model that fits your {0}. One click gets the engine, NVIDIA's libraries and the model, each file checked.",
+                &[&card],
+            )
         } else {
-            let subject =
-                if self.setup.pick == 0 { "The fastest model that fits".to_owned() } else { format!("{short} fits") };
-            format!(
-                "{subject} your {card}. One click gets the engine, NVIDIA's libraries and the model, each file checked."
+            tf(
+                "{0} fits your {1}. One click gets the engine, NVIDIA's libraries and the model, each file checked.",
+                &[&short, &card],
             )
         };
         let ctx = &choice["entry"]["max-context"];
@@ -86,15 +105,15 @@ impl State {
         let vision = &choice["entry"]["vision"];
         let media = list(&catalog["input"]).iter().any(|v| v == "image" || v == "video");
         let mut facts = vec![if media && (vision.is_null() || vision == "off") {
-            "Text (Vision optional)".to_owned()
+            t("Text (Vision optional)").to_owned()
         } else {
             inputs(&catalog["input"])
         }];
         if context > 0. {
-            facts.push(format!("{} context", crate::fit::context(context)))
+            facts.push(tf("{0} context", &[&crate::fit::context(context)]))
         }
         if choice["fit"] == "ram" {
-            facts.push("experts in RAM".into())
+            facts.push(t("experts in RAM").into())
         }
         let (model_bytes, engine_bytes, library_bytes) = self.download_parts();
         let bytes = model_bytes + engine_bytes + library_bytes;
@@ -102,15 +121,15 @@ impl State {
         let parts = if !self.setup.ready || rest <= 0. {
             String::new()
         } else if model_bytes > 0. {
-            format!("{} model + {} engine", crate::state::bytes(model_bytes), crate::state::bytes(rest))
+            tf("{0} model + {1} engine", &[&crate::state::bytes(model_bytes), &crate::state::bytes(rest)])
         } else {
-            "engine".into()
+            t("engine").into()
         };
         let installed = self.setup.ready && bytes == 0.;
         let size = if !self.setup.ready {
             "...".into()
         } else if installed {
-            "Already downloaded".into()
+            t("Already downloaded").into()
         } else {
             format!("{:.1} GB", bytes / 1e9)
         };

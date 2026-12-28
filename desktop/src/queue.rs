@@ -3,6 +3,7 @@
 use crate::{
     asking::Mode,
     chat::{edit_key, held},
+    i18n::t,
     state::*,
 };
 use serde_json::{Value as V, json};
@@ -64,7 +65,7 @@ impl State {
         }
         let model = self.model_for(salty).to_owned();
         if model.is_empty() && !self.model_coming() {
-            self.error = "Choose a model in Models or start the engine before sending.".into();
+            self.error = t("Choose a model in Models or start the engine before sending.").into();
             return;
         }
         if files.iter().any(|f| f["image"].is_string()) && self.model_images(&model) == Some(false) {

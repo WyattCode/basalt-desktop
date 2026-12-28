@@ -1,5 +1,6 @@
 // Present the Manager's independent download lanes without guessing progress from elapsed time.
 use crate::{
+    i18n::{t, tf, tm},
     onboarding::Setup,
     state::{State, list, number, text},
 };
@@ -15,10 +16,21 @@ pub struct Part {
     pub loading: bool,
 }
 
+/// The Manager's name for a download lane, in the current language.
+fn lane_name(label: &str) -> String {
+    match label.strip_prefix("Engine ") {
+        Some(release) => match release.strip_suffix(" · unverified") {
+            Some(tag) => tf("Engine {0} · unverified", &[&tag]),
+            None => tf("Engine {0}", &[&release]),
+        },
+        None => tm(label).into_owned(),
+    }
+}
+
 impl Part {
     fn transfer(lane: &Value) -> Self {
         let label = text(&lane["label"]);
-        let label = if label.starts_with("CUDA") { format!("NVIDIA {label}") } else { label.to_owned() };
+        let label = if label.starts_with("CUDA") { format!("NVIDIA {}", tm(label)) } else { lane_name(label) };
         let done = lane["state"] == "done";
         let damaged = lane["damaged"] == true;
         let verifying = lane["state"] == "verifying";
@@ -34,20 +46,21 @@ impl Part {
             0.
         };
         let detail = if damaged {
-            "Verification failed".into()
+            t("Verification failed").into()
         } else if verifying {
-            "Verifying".into()
+            t("Verifying").into()
         } else if lane["state"] == "failed" {
-            "Failed".into()
+            t("Failed").into()
         } else if done {
-            if lane["detail"] == "Already installed" { "Already installed".into() } else { "Done".into() }
+            if lane["detail"] == "Already installed" { t("Already installed").into() } else { t("Done").into() }
         } else {
             match text(&lane["step"]) {
-                "unpack" => "Unpacking".into(),
-                "python" => "Setting up Python".into(),
+                "unpack" => t("Unpacking").into(),
+                "python" => t("Setting up Python").into(),
                 _ => {
                     let digits = if total < 1e9 { 2 } else { 1 };
-                    format!("{:.*} of {:.*} GB", digits, count / 1e9, digits, total / 1e9)
+                    let gb = |n: f64| format!("{:.*}", digits, n / 1e9);
+                    tf("{0} of {1} GB", &[&gb(count), &gb(total)])
                 }
             }
         };
@@ -66,13 +79,13 @@ impl Setup {
             let done = self.progress["state"] == "done";
             let loading = self.loading();
             parts.push(Part {
-                label: format!("Load into the {}", self.card()),
+                label: tf("Load into the {0}", &[&self.card()]),
                 detail: if done {
-                    "Done"
+                    t("Done")
                 } else if loading {
-                    "Loading"
+                    t("Loading")
                 } else {
-                    "Next"
+                    t("Next")
                 }
                 .into(),
                 fraction: if done { 1. } else { 0. },
@@ -86,35 +99,35 @@ impl Setup {
 }
 impl State {
     pub fn location(&self) -> String {
-        if self.machine["kind"] == "local" { "this PC".into() } else { format!("“{}”", self.name()) }
+        if self.machine["kind"] == "local" { t("this PC").into() } else { format!("“{}”", self.name()) }
     }
     pub fn progress_copy(&self) -> (String, String) {
         let p = &self.setup.progress;
         let location = self.location();
         if p["state"] != "done" {
             let help = if self.machine["kind"] == "local" {
-                "If you close Basalt, downloads pick up where they stopped next time.".into()
+                t("If you close Basalt, downloads pick up where they stopped next time.").into()
             } else {
-                format!("You can close this window. Setup keeps going on {location}.")
+                tf("You can close this window. Setup keeps going on {0}.", &[&location])
             };
-            return (format!("Setting up {location}."), help);
+            return (tf("Setting up {0}.", &[&location]), help);
         }
         if p["engine_only"] == true {
             let installed = if p["already"] == true {
-                "The engine and NVIDIA's libraries were already installed, so nothing was downloaded."
+                t("The engine and NVIDIA's libraries were already installed, so nothing was downloaded.")
             } else {
-                "The engine and NVIDIA's libraries are installed and checked."
+                t("The engine and NVIDIA's libraries are installed and checked.")
             };
             return (
-                format!("The engine is ready on {location}."),
-                format!("{installed} Add a model file or download one on the Models page."),
+                tf("The engine is ready on {0}.", &[&location]),
+                tf("{0} Add a model file or download one on the Models page.", &[&installed]),
             );
         }
         (
-            format!("Basalt is set up on {location}."),
-            format!(
-                "Everything is downloaded, checked and loaded into the {}. Continue when you are ready.",
-                self.setup.card()
+            tf("Basalt is set up on {0}.", &[&location]),
+            tf(
+                "Everything is downloaded, checked and loaded into the {0}. Continue when you are ready.",
+                &[&self.setup.card()],
             ),
         )
     }

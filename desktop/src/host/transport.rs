@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::{t, tf, tm};
 use futures_util::StreamExt;
 use reqwest::{Client, Response};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -27,7 +28,7 @@ impl ServerCertVerifier for Pin {
         let actual = hex::encode(Sha256::digest(cert.as_ref()));
         let pin = self.expected.as_ref().unwrap_or_else(|| self.seen.get_or_init(|| actual.clone()));
         if !pin.eq_ignore_ascii_case(&actual) {
-            return Err(rustls::Error::General("The Manager certificate does not match the paired machine.".into()));
+            return Err(rustls::Error::General(t("The Manager certificate does not match the paired machine.").into()));
         }
         Ok(ServerCertVerified::assertion())
     }
@@ -71,15 +72,15 @@ fn refusal(answer: &V) -> Option<String> {
     let mib = |key: &str| answer[key].as_u64();
     if let (Some(state), Some(keep), Some(free)) = (mib("state_mib"), mib("keep_mib"), mib("ram_free_mib")) {
         let gb = |mib: u64| mib.div_ceil(1024);
-        return Some(format!(
-            "There is not enough free RAM to put this model to sleep. It needs {} GB and {} GB is free.",
-            gb(state + keep),
-            free / 1024
+        return Some(tf(
+            "There is not enough free RAM to put this model to sleep. It needs {0} GB and {1} GB is free.",
+            &[&gb(state + keep), &(free / 1024)],
         ));
     }
     let reason = answer["reason"].as_str().filter(|r| !r.is_empty())?;
     let mut chars = reason.trim_end_matches('.').chars();
-    Some(format!("{}{}.", chars.next()?.to_uppercase(), chars.as_str()))
+    let sentence = format!("{}{}.", chars.next()?.to_uppercase(), chars.as_str());
+    Some(tm(&sentence).into_owned())
 }
 /// An error the other side answered with, as opposed to a connection that failed: the machine is there.
 #[derive(Debug)]
@@ -120,7 +121,7 @@ impl Remote {
             !host.is_empty()
                 && !host.contains(['@', '/', '?', '#', '\\', '[', ']'])
                 && !host.chars().any(char::is_whitespace),
-            "Invalid Manager host."
+            t("Invalid Manager host.")
         );
         let port = port(&ep["port"])?;
         let authority = if host.contains(':') {
@@ -130,7 +131,7 @@ impl Remote {
             format!("{host}:{port}")
         };
         let expected = ep["fingerprint"].as_str().map(str::to_owned);
-        ensure!(expected.is_some() || ep["token"].is_null(), "A paired machine needs its certificate fingerprint.");
+        ensure!(expected.is_some() || ep["token"].is_null(), t("A paired machine needs its certificate fingerprint."));
         let seen = Arc::new(OnceLock::new());
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -144,10 +145,10 @@ impl Remote {
         Ok(Self { ep, tls: Arc::new(tls), client, seen, authority })
     }
     pub fn fingerprint(&self) -> Result<&str> {
-        self.seen.get().map(String::as_str).context("No Manager certificate.")
+        self.seen.get().map(String::as_str).context(t("No Manager certificate."))
     }
     pub async fn call(&self, method: &str, path: &str, body: &V) -> Result<V> {
-        ensure!(path.starts_with("/m/") || path.starts_with("/v1/"), "Invalid Manager route.");
+        ensure!(path.starts_with("/m/") || path.starts_with("/v1/"), t("Invalid Manager route."));
         let response = self.send(method, path, body).await?;
         // The engine can answer 401 too, through the Manager, so ask the Manager itself.
         if self.refused(response.status()) && self.refused(self.send("GET", "/m/v1/devices", &V::Null).await?.status())
@@ -189,7 +190,7 @@ impl Remote {
                 push(out, "stream:message", serde_json::from_slice(&packet.into_data())?).await?;
             }
         }
-        bail!("The Manager disconnected.")
+        bail!(t("The Manager disconnected."))
     }
 }
 

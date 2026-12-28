@@ -1,4 +1,5 @@
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tm};
 
 impl Desktop {
     pub(super) fn config_dialog(&self, review: bool, cx: &Cx) -> Div {
@@ -13,14 +14,14 @@ impl Desktop {
         }
         let actions = dialog_footer().measure("config-footer", cx);
         if saving {
-            return body.child(actions.child(dialog_disabled("Saving…")));
+            return body.child(actions.child(dialog_disabled(t("Saving…"))));
         }
-        let ask = control("hex", "Ask Salty").measure("config-ask", cx);
+        let ask = control("hex", t("Ask Salty")).measure("config-ask", cx);
         let mut actions = actions
             .child(if s.model().is_empty() {
                 ask.id("config-ask")
                     .opacity(0.34)
-                    .tooltip(|_, cx| cx.new(|_| Tip("Start a model to ask Salty".into())).into())
+                    .tooltip(|_, cx| cx.new(|_| Tip(t("Start a model to ask Salty").into())).into())
                     .into_any_element()
             } else {
                 action(cx, "config-ask", ask, State::ask_config).into_any_element()
@@ -30,7 +31,7 @@ impl Desktop {
             actions = actions.child(action(
                 cx,
                 "config-edit",
-                dialog_cancel_style("Edit config").measure("config-edit", cx),
+                dialog_cancel_style(t("Edit config")).measure("config-edit", cx),
                 State::revise_config,
             ));
         }
@@ -38,11 +39,11 @@ impl Desktop {
             actions = actions.child(action(
                 cx,
                 "config-check",
-                dialog_accept(if review { "Try again" } else { "Check" }).measure("config-check", cx),
+                dialog_accept(if review { t("Try again") } else { t("Check") }).measure("config-check", cx),
                 State::check_config,
             ));
         } else if s.can_save_config() && s.data("engine-busy") != true {
-            let title = if s.server["state"] == "running" { "Save and restart" } else { "Save" };
+            let title = if s.server["state"] == "running" { t("Save and restart") } else { t("Save") };
             actions = actions.child(action(
                 cx,
                 "config-save",
@@ -65,23 +66,24 @@ impl Desktop {
             .measure("config-diff", cx);
         if check.is_null() {
             return view.child(row().gap(px(8.)).px(px(16.)).child(steps::spinner()).child(label(
-                "Checking config…",
+                t("Checking config…"),
                 14.,
                 SOFT,
             )));
         }
         if let Some(error) = check["error"].as_str() {
-            return view.child(label(error.to_owned(), 14., RED).px(px(16.)));
+            return view.child(label(tm(error).into_owned(), 14., RED).px(px(16.)));
         }
         for problem in list(&check["problems"]) {
             let at = text(&problem["at"]);
-            let message = text(&problem["message"]);
+            let message = tm(text(&problem["message"]));
             view = view.child(
                 label(format!("{at}  {message}").trim().to_owned(), 14., RED).px(px(16.)).mb(px(6.)).flex_none(),
             );
         }
         if diff.is_empty() {
-            return view.when(check["valid"] == true, |d| d.child(label("No changes to save.", 14., SOFT).px(px(16.))));
+            return view
+                .when(check["valid"] == true, |d| d.child(label(t("No changes to save."), 14., SOFT).px(px(16.))));
         }
         let diff = code::Diff::new(diff, "config.json");
         let multiple = diff.hunks() > 1;

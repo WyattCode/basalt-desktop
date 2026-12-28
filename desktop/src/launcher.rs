@@ -6,6 +6,7 @@
 //! another version (its `X-Basalt-Version` differs or is missing), and left alone otherwise, so edits stay until one of
 //! those changes. A user who wants an entry of their own copies it under another name. Icons are rewritten whenever
 //! their bytes differ. Nothing goes outside the user's data folder, and Remove Basalt deletes the entry and the icons.
+use crate::i18n::{t, tf};
 use anyhow::{Context, Result};
 use std::{
     fs,
@@ -75,7 +76,7 @@ pub fn entry(exe: &Path) -> Option<String> {
          Type=Application\n\
          Version=1.0\n\
          Name=Basalt\n\
-         Comment=Run and chat with local models\n\
+         Comment={}\n\
          Exec={}\n\
          TryExec={}\n\
          Icon={ID}\n\
@@ -84,6 +85,7 @@ pub fn entry(exe: &Path) -> Option<String> {
          Categories=Development;Utility;\n\
          Keywords=LLM;AI;Chat;Agent;\n\
          X-Basalt-Version={VERSION}\n",
+        t("Run and chat with local models"),
         exec(program),
         value(program),
     ))
@@ -113,7 +115,7 @@ pub fn stale(current: &str, fresh: &str) -> bool {
 
 /// Replace `path` with `bytes` in one step, readable by everyone like the files a desktop install writes.
 fn put(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("Invalid launcher path.")?;
+    let dir = path.parent().context(t("Invalid launcher path."))?;
     fs::create_dir_all(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(bytes)?;
@@ -155,7 +157,7 @@ pub fn remove(data: &Path) -> Result<()> {
     for path in paths {
         match fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(e).with_context(|| format!("Could not delete {}.", path.display()));
+                return Err(e).with_context(|| tf("Could not delete {0}.", &[&path.display()]));
             }
             _ => {}
         }

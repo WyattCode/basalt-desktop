@@ -3,7 +3,7 @@
 mod salty;
 mod terrain;
 
-use crate::state::text;
+use crate::{i18n::t, state::text};
 use anyhow::{Context, Result};
 use resvg::{tiny_skia, usvg};
 use serde_json::Value;
@@ -42,6 +42,16 @@ fn tree(content: &str) -> Result<usvg::Tree> {
             let mut db = usvg::fontdb::Database::new();
             db.load_font_data(include_bytes!("../assets/geist.ttf").to_vec());
             db.load_font_data(include_bytes!("../assets/geist-mono.ttf").to_vec());
+            // Geist has no Chinese. The faces that do are looked through in this order.
+            let chinese = [
+                "C:/Windows/Fonts/msyh.ttc",
+                "C:/Windows/Fonts/msyhbd.ttc",
+                "/System/Library/Fonts/PingFang.ttc",
+                "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            ];
+            if chinese.iter().filter(|file| db.load_font_file(file).is_ok()).count() == 0 {
+                db.load_system_fonts();
+            }
             db.set_sans_serif_family("Geist");
             db.set_monospace_family("Geist Mono");
             db
@@ -89,7 +99,7 @@ impl Card {
         let date = result["at"]
             .as_i64()
             .and_then(chrono::DateTime::from_timestamp_millis)
-            .map(|at| at.with_timezone(&chrono::Local).format("%-d %b %Y").to_string().replace(" Sep ", " Sept "))
+            .map(|at| at.with_timezone(&chrono::Local).format(t("%-d %b %Y")).to_string().replace(" Sep ", " Sept "))
             .unwrap_or_default();
         Self {
             model: escape(text(&result["model"]), 256),
@@ -115,6 +125,7 @@ impl Card {
             <text x="72" y="232" font-weight="500" font-size="{gpu_size}" fill="#A7B0B8">{gpu}</text>"##
         )?;
         for (i, (_, label)) in ROWS.iter().enumerate() {
+            let label = t(label);
             let y = 318 + i * 56;
             let value = &self.rates[i];
             write!(
@@ -139,7 +150,7 @@ impl Card {
 
 pub fn render(result: &Value, pose: Option<usize>, seed: u32) -> Result<Vec<u8>> {
     let data = Card::new(result);
-    let mut pixels = tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("Cannot allocate the benchmark card")?;
+    let mut pixels = tiny_skia::Pixmap::new(WIDTH, HEIGHT).context(t("Cannot allocate the benchmark card"))?;
     let art = match pose {
         Some(index) => {
             salty::ground(&mut pixels, index, salty::ART, Some(Motion::new(index)));
@@ -166,12 +177,12 @@ pub fn screen_size(zoom: u32) -> (u32, u32) {
 /// The card on screen without Salty, who moves over it.
 pub fn screen(result: &Value, pose: usize, zoom: u32) -> Result<image::RgbaImage> {
     let (width, height) = screen_size(zoom);
-    let mut pixels = tiny_skia::Pixmap::new(width, height).context("Cannot allocate the benchmark card")?;
+    let mut pixels = tiny_skia::Pixmap::new(width, height).context(t("Cannot allocate the benchmark card"))?;
     salty::ground(&mut pixels, pose, zoom, None);
     let scale = zoom as f32 / salty::ART as f32;
     let art = salty::artwork(&Card::new(result), pose)?;
     resvg::render(&tree(&art)?, tiny_skia::Transform::from_scale(scale, scale), &mut pixels.as_mut());
-    image::RgbaImage::from_raw(width, height, pixels.take()).context("The benchmark card has the wrong size")
+    image::RgbaImage::from_raw(width, height, pixels.take()).context(t("The benchmark card has the wrong size"))
 }
 
 #[cfg(test)]

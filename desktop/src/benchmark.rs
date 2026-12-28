@@ -1,4 +1,8 @@
-use crate::{entry::short_alias, state::*};
+use crate::{
+    entry::short_alias,
+    i18n::{t, tf, tm},
+    state::*,
+};
 use serde_json::{Value as V, json};
 use std::{fs, path::PathBuf, time::Instant};
 
@@ -28,7 +32,7 @@ impl Benchmark {
         let saved: V = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
         let steps = list(&saved["steps"]);
         if steps.len() != 4 || !steps.iter().all(|step| saved["rows"][text(&step["id"])]["tps"].is_number()) {
-            return Err("The saved benchmark has incomplete measurements.".into());
+            return Err(t("The saved benchmark has incomplete measurements.").into());
         }
         self.saved = saved;
         Ok(())
@@ -119,19 +123,19 @@ impl State {
                 }
             };
             if rig["ready"] != true || s.model().is_empty() {
-                s.bench.failure_title = Some("No model to measure");
-                s.bench_fail("Load a model first; the benchmark runs against it.".into());
+                s.bench.failure_title = Some(t("No model to measure"));
+                s.bench_fail(t("Load a model first; the benchmark runs against it.").into());
                 return;
             }
             if rig["busy"] == true {
-                s.bench.failure_title = Some("The engine is busy");
+                s.bench.failure_title = Some(t("The engine is busy"));
                 s.bench_fail(
-                    "Let the current reply finish, then run the benchmark: it measures the engine alone.".into(),
+                    t("Let the current reply finish, then run the benchmark: it measures the engine alone.").into(),
                 );
                 return;
             }
             if rig["model"] != s.model() || (confirmed && rig["model"] != s.bench.result["model"]) {
-                s.bench_fail("The loaded model changed. Check the model and try again.".into());
+                s.bench_fail(t("The loaded model changed. Check the model and try again.").into());
                 return;
             }
             s.bench.result = rig;
@@ -154,12 +158,12 @@ impl State {
     fn benchmark_step(&mut self, index: usize) {
         let model = text(&self.bench.result["model"]);
         if self.model() != model || model.is_empty() {
-            self.bench_fail("The model changed during the benchmark.".into());
+            self.bench_fail(t("The model changed during the benchmark.").into());
             return;
         }
         let id = text(&self.bench.result["steps"][index]["id"]).to_owned();
         if id.is_empty() {
-            self.bench_fail("Missing benchmark fixture.".into());
+            self.bench_fail(t("Missing benchmark fixture.").into());
             return;
         }
         self.bench.serial -= 1;
@@ -175,7 +179,7 @@ impl State {
             match r {
                 Ok(row) if row["tps"].is_number() => s.bench.result["rows"][&id] = row,
                 Ok(_) => {
-                    s.bench_fail("The engine returned no timings.".into());
+                    s.bench_fail(t("The engine returned no timings.").into());
                     return;
                 }
                 Err(e) => {
@@ -189,7 +193,7 @@ impl State {
             }
             s.bench.result["at"] = json!(chrono::Utc::now().timestamp_millis());
             if let Err(e) = s.bench.persist() {
-                s.error = format!("Could not save the benchmark. {e}")
+                s.error = tf("Could not save the benchmark. {0}", &[&tm(&e.to_string())])
             }
             s.modal = Some("bench-result".into());
         });

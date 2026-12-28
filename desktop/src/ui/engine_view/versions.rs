@@ -1,5 +1,6 @@
 use super::*;
 use basalt_desktop::engine::{download_fraction, job_label, version};
+use basalt_desktop::i18n::{t, tf, tm};
 
 pub(super) fn versions(s: &State, cx: &Cx) -> Div {
     let installed = list(&s.engine["installed"]);
@@ -17,17 +18,18 @@ pub(super) fn versions(s: &State, cx: &Cx) -> Div {
         .h(px(21.7))
         .mb(px(4.))
         .gap(px(5.))
-        .child(fact(format!("{} installed", installed.len()), SOFT))
+        .child(fact(tf("{0} installed", &[&installed.len()]), SOFT))
         .when(loading, |d| d.child(row().size(px(26.)).justify_center().child(steps::pulsing_hexagon(WARN, 12., 13.))))
         .when(!loading, |d| {
             d.child(
                 action(
                     cx,
                     "engine-refresh-versions",
-                    row()
-                        .gap(px(6.))
-                        .child(icon("redo").size(px(14.)).text_color(rgb(SOFT)))
-                        .child(label("Refresh", 13., SOFT)),
+                    row().gap(px(6.)).child(icon("redo").size(px(14.)).text_color(rgb(SOFT))).child(label(
+                        t("Refresh"),
+                        13.,
+                        SOFT,
+                    )),
                     |s| s.load_versions(true),
                 )
                 .debug_selector(|| "engine-refresh-versions".into()),
@@ -35,13 +37,13 @@ pub(super) fn versions(s: &State, cx: &Cx) -> Div {
         });
     let section = col().flex_none().child(title);
     if s.engine.is_null() {
-        return section.child(fact("Reading the installed engines", DIM).py(px(12.)));
+        return section.child(fact(t("Reading the installed engines"), DIM).py(px(12.)));
     }
 
     let mut versions = rows().measure("engine-versions", cx);
     if all.is_empty() {
         versions = versions.child(
-            fact(if loading { "Asking GitHub for releases" } else { "No releases available." }, DIM).py(px(12.)),
+            fact(if loading { t("Asking GitHub for releases") } else { t("No releases available.") }, DIM).py(px(12.)),
         );
     }
     let switching = s.switching();
@@ -56,7 +58,7 @@ pub(super) fn versions(s: &State, cx: &Cx) -> Div {
             .min_w_0()
             .child(pages::line_name(format!("Basalt {tag}")))
             .when_some(Verification::for_release(release, local), |d, verification| d.child(verification.chip()));
-        let summary = status.error().unwrap_or(&info).to_owned();
+        let summary = status.error().map_or_else(|| info.clone(), |e| tm(e).into_owned());
         let description = row()
             .w_full()
             .min_w_0()
@@ -106,12 +108,12 @@ fn details(release: &V, installed: bool, previous: bool) -> String {
         facts.push(date.chars().take(10).collect());
     }
     if installed {
-        facts.push("installed".into());
+        facts.push(t("installed").into());
     } else if let Some(size) = release["pick"]["size"].as_f64() {
         facts.push(panels::file_size(size));
     }
     if previous {
-        facts.push("previous".into());
+        facts.push(t("previous").into());
     }
     if let Some(notes) = release["notes"].as_str().filter(|v| !v.is_empty()) {
         facts.push(notes.to_owned());
@@ -136,14 +138,14 @@ impl Verification {
 
     fn chip(self) -> Stateful<Div> {
         let tip = match self {
-            Self::Verified => "Basalt verified the signed manifest, archive size and SHA-256 at install time.",
-            Self::Legacy => "This release predates signed manifests.",
-            Self::NoRecord => "No signed verification was recorded for this installation.",
+            Self::Verified => t("Basalt verified the signed manifest, archive size and SHA-256 at install time."),
+            Self::Legacy => t("This release predates signed manifests."),
+            Self::NoRecord => t("No signed verification was recorded for this installation."),
         };
         let (word, ink, bg, border) = if self == Self::Verified {
-            ("VERIFIED", 0x91d5a4, 0x20322b, 0x325140)
+            (t("VERIFIED"), 0x91d5a4, 0x20322b, 0x325140)
         } else {
-            ("UNVERIFIED", 0xadb0b8, 0x25262b, 0x393b42)
+            (t("UNVERIFIED"), 0xadb0b8, 0x25262b, 0x393b42)
         };
         row()
             .flex_none()
@@ -215,19 +217,19 @@ impl<'a> Status<'a> {
     }
     fn tip(self, tag: &str) -> String {
         match self {
-            Self::Running => "Running on this server".into(),
-            Self::Stopped => "Current version · Engine stopped".into(),
-            Self::Installed => format!("Switch to Basalt {tag}"),
-            Self::Download => format!("Download and switch to Basalt {tag}"),
+            Self::Running => t("Running on this server").into(),
+            Self::Stopped => t("Current version · Engine stopped").into(),
+            Self::Installed => tf("Switch to Basalt {0}", &[&tag]),
+            Self::Download => tf("Download and switch to Basalt {0}", &[&tag]),
             Self::Busy(job) => job_label(job),
-            Self::Pending(phase) => phase.into(),
-            Self::Unavailable(reason) => reason.into(),
-            Self::Failed(_) => format!("Retry switch to Basalt {tag}"),
+            Self::Pending(phase) => t(phase).into(),
+            Self::Unavailable(reason) => tm(reason).into_owned(),
+            Self::Failed(_) => tf("Retry switch to Basalt {0}", &[&tag]),
         }
     }
     fn indicator(self, i: usize, tag: &str, switching: bool, cx: &Cx) -> Stateful<Div> {
         let disabled = self.actionable() && switching;
-        let tip = if disabled { "Another switch is in progress".to_owned() } else { self.tip(tag) };
+        let tip = if disabled { t("Another switch is in progress").to_owned() } else { self.tip(tag) };
         let color = match self {
             Self::Running => GREEN,
             Self::Failed(_) => RED,

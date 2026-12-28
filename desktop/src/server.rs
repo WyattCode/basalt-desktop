@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf, tm};
 use crate::state::*;
 use serde_json::json;
 
@@ -5,7 +6,7 @@ use serde_json::json;
 pub(crate) mod settings_config;
 /// What a model that did not load is called on screen: plain words, and where the reason is.
 pub(crate) fn load_failed(id: &str) -> String {
-    format!("{id} did not load. The Log on the Engine page says why.")
+    tf("{0} did not load. The Log on the Engine page says why.", &[&id])
 }
 
 impl State {
@@ -52,7 +53,7 @@ impl State {
         if self.data("versions-loading") == true {
             return;
         }
-        if self.error.starts_with("Could not refresh versions.") {
+        if self.error.starts_with(t("Could not refresh versions.")) {
             self.error.clear();
         }
         self.cache.insert("versions-loading".into(), json!(true));
@@ -63,16 +64,16 @@ impl State {
                 Ok(list) if list.is_array() => {
                     s.cache.insert(RELEASES.into(), list);
                     if refresh && s.page == Page::Engine {
-                        s.notice = "Versions refreshed.".into();
+                        s.notice = t("Versions refreshed.").into();
                     }
                 }
                 other if s.page == Page::Engine => {
-                    let reason = other.err().unwrap_or_else(|| "The Manager returned an invalid list.".into());
+                    let reason = other.err().unwrap_or_else(|| t("The Manager returned an invalid list.").into());
                     // nobody asked for the check that comes with the page: it says once that it failed, and nothing
                     // when GitHub only wants a pause
                     let limit = reason.starts_with(basalt_common::util::GITHUB_LIMIT);
                     if refresh || !limit && !s.versions_warned {
-                        s.error = format!("Could not refresh versions. {reason}");
+                        s.error = tf("Could not refresh versions. {0}", &[&tm(&reason)]);
                     }
                     s.versions_warned |= !limit;
                 }
@@ -119,7 +120,7 @@ impl State {
             ("load", None) => json!(["POST", route, {}]),
             ("unload" | "wake" | "sleep", id) => json!(["POST",route,{"model":id.unwrap_or_else(|| self.model())}]),
             _ => {
-                self.error = "Unknown engine action.".into();
+                self.error = t("Unknown engine action.").into();
                 return;
             }
         };
@@ -229,7 +230,7 @@ impl State {
     }
     pub fn save_config(&mut self) {
         if !self.can_save_config() {
-            self.error = "Check the current config before saving.".into();
+            self.error = t("Check the current config before saving.").into();
             return;
         }
         // written over the file the diff on screen was against
@@ -250,7 +251,7 @@ impl State {
                     s.server_op("start")
                 }
                 Err(e) => {
-                    s.error = format!("Config saved, but the engine could not stop. {e}");
+                    s.error = tf("Config saved, but the engine could not stop. {0}", &[&tm(&e)]);
                     s.get("/m/v1/server", |s, v| s.server = v)
                 }
             }
@@ -282,7 +283,7 @@ impl State {
                 s.modal = None;
             }
             s.notice =
-                if modal.as_deref() == Some("rollback") { "Restored the saved config." } else { "Config saved." }
+                if modal.as_deref() == Some("rollback") { t("Restored the saved config.") } else { t("Config saved.") }
                     .into();
             if let Some(source) = submitted {
                 s.config_written(source, &reply);
@@ -303,18 +304,19 @@ impl State {
             Some("config-review") => {
                 self.cache.insert(
                     "check".into(),
-                    json!({"error":"The config file changed on disk, so nothing was saved; Try again checks your edit against the new file."}),
+                    json!({"error":t("The config file changed on disk, so nothing was saved; Try again checks your edit against the new file.")}),
                 );
                 self.cache.remove("checked-text");
             }
             Some("rollback") => {
                 self.modal = None;
                 self.error =
-                    "The config file changed on disk, so nothing was restored. Check the changes and try again.".into();
+                    t("The config file changed on disk, so nothing was restored. Check the changes and try again.")
+                        .into();
                 let id = text(self.data("rollback-id")).to_owned();
                 self.view_save(&id);
             }
-            _ => self.error = crate::server::settings_config::CHANGED_UNDER_EDITOR.into(),
+            _ => self.error = t(crate::server::settings_config::CHANGED_UNDER_EDITOR).into(),
         }
     }
     pub fn view_save(&mut self, id: &str) {

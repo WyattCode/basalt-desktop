@@ -1,5 +1,5 @@
 // Inline drafts have their own validation lifetime, separate from the Salty review dialog.
-use crate::state::*;
+use crate::{i18n::t, state::*};
 use serde_json::{Value, json};
 
 /// Shown when the file changed on disk under an edit in the Settings editor. Discard loads the new version.
@@ -85,7 +85,7 @@ impl State {
             Err(e) => {
                 if config_changed(&e) {
                     s.refresh_config();
-                    s.error = "The config file changed on disk again, so nothing was saved. Try once more.".into();
+                    s.error = t("The config file changed on disk again, so nothing was saved. Try once more.").into();
                 } else {
                     s.error = e;
                 }
@@ -145,7 +145,7 @@ impl State {
         if draft == base || draft == saved {
             self.discard_settings_draft();
         } else if self.shows_config() && base != saved {
-            self.error = CHANGED_UNDER_EDITOR.into();
+            self.error = t(CHANGED_UNDER_EDITOR).into();
         }
     }
 
@@ -262,7 +262,7 @@ impl State {
     pub fn draft_cache(&self) -> Result<Value, String> {
         let cfg = crate::entry::config(self.field("settings-draft"))?;
         if !cfg["engine"].is_null() && !cfg["engine"].is_object() {
-            return Err("The engine settings must be a JSON object.".into());
+            return Err(t("The engine settings must be a JSON object.").into());
         }
         Ok(cfg)
     }
@@ -276,9 +276,9 @@ impl State {
             return;
         }
         let (min, max, why) = match key {
-            "settings-keep" => (0, 50, "From 0 to 50"),
-            "settings-port" => (1024, 65535, "From 1024 to 65535"),
-            "conversation-cache-mib" | "conversation-cache-disk-mib" => (0, 10_000_000, "A number of MiB, or 0"),
+            "settings-keep" => (0, 50, t("From 0 to 50")),
+            "settings-port" => (1024, 65535, t("From 1024 to 65535")),
+            "conversation-cache-mib" | "conversation-cache-disk-mib" => (0, 10_000_000, t("A number of MiB, or 0")),
             _ => return,
         };
         let parsed = self.field(key).trim().replace([',', '_', ' '], "").parse::<u64>();
@@ -298,7 +298,7 @@ impl State {
             "settings-keep" => return,
             _ => {
                 let Ok(mut cfg) = self.draft_cache() else {
-                    self.cache.insert(format!("error-{key}"), json!("Check the config before editing the limit."));
+                    self.cache.insert(format!("error-{key}"), json!(t("Check the config before editing the limit.")));
                     return;
                 };
                 crate::cache_settings::set_limit(&mut cfg, key, n);

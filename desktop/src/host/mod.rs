@@ -12,6 +12,7 @@ pub use updates::Updates;
 mod vault;
 use crate::{
     bundle::LOCAL,
+    i18n::{Lang, lang, t},
     state::{list, text},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -33,7 +34,13 @@ pub fn message(e: &anyhow::Error) -> String {
     let mut out = String::new();
     for part in e.chain().map(ToString::to_string) {
         if !out.is_empty() {
-            out.push_str(if out.ends_with(['.', '!', '?']) { " " } else { ": " });
+            // A Chinese sentence ends in full-width punctuation and takes no space after it.
+            out.push_str(match out.chars().last() {
+                Some('。' | '！' | '？' | '：') => "",
+                Some('.' | '!' | '?') => " ",
+                _ if lang() == Lang::Zh => "：",
+                _ => ": ",
+            });
         }
         out.push_str(&part);
     }
@@ -48,10 +55,10 @@ fn next_pause(last: Duration, ran: Duration) -> Duration {
 }
 type Events = async_channel::Sender<V>;
 async fn push(out: &Events, event: &str, data: V) -> Result<()> {
-    out.send(json!({"event":event,"data":data})).await.map_err(|_| anyhow::anyhow!("Window closed."))
+    out.send(json!({"event":event,"data":data})).await.map_err(|_| anyhow::anyhow!(t("Window closed.")))
 }
 fn port(v: &V) -> Result<u16> {
-    v.as_u64().and_then(|v| u16::try_from(v).ok()).filter(|v| *v != 0).context("Invalid Manager port.")
+    v.as_u64().and_then(|v| u16::try_from(v).ok()).filter(|v| *v != 0).context(t("Invalid Manager port."))
 }
 /// How far a connection was checked. Each level allows the ones below it.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
@@ -92,7 +99,7 @@ impl Host {
         self.removing.load(std::sync::atomic::Ordering::SeqCst)
     }
     async fn connection(&self, id: &str) -> Result<Arc<Remote>> {
-        ensure!(!self.removing(), "Basalt is being removed.");
+        ensure!(!self.removing(), t("Basalt is being removed."));
         self.open(id, Checked::Negotiated).await
     }
     /// The connection to a paired machine's Manager, starting the local one when needed. It never starts an update,
@@ -237,7 +244,7 @@ impl Host {
                 Ok(args[0].clone())
             }
             "update:restart" => {
-                ensure!(!self.removing(), "Basalt is being removed.");
+                ensure!(!self.removing(), t("Basalt is being removed."));
                 self.updates.request_restart()?;
                 Ok(V::Null)
             }
@@ -249,7 +256,7 @@ impl Host {
                 vault::linux::retry();
                 Ok(V::Null)
             }
-            _ => bail!("Unknown desktop operation."),
+            _ => bail!(t("Unknown desktop operation.")),
         }
     }
     async fn subscribe(&self) {
@@ -389,7 +396,7 @@ impl Host {
                     {
                         job.abort();
                         if job.await.is_err() {
-                            self.reply(&pending, Err(anyhow::anyhow!("Request cancelled."))).await;
+                            self.reply(&pending, Err(anyhow::anyhow!(t("Request cancelled.")))).await;
                         }
                     }
                 }
@@ -400,7 +407,7 @@ impl Host {
                         _ => None,
                     };
                     if key.is_some_and(|k| active.contains_key(&k)) {
-                        self.reply(id, Err(anyhow::anyhow!("Duplicate request number."))).await;
+                        self.reply(id, Err(anyhow::anyhow!(t("Duplicate request number.")))).await;
                         continue;
                     }
                     let bound = matches!(ch, "manager:request" | "manager:startup" | "manager:stop-for-update")

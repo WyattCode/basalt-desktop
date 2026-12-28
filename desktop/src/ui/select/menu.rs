@@ -1,5 +1,6 @@
 //! The menu of a right click in a conversation.
 use super::*;
+use basalt_desktop::i18n::t;
 
 const WIDTH: f32 = 236.;
 
@@ -36,19 +37,17 @@ impl Desktop {
                     ui.sync(w, cx);
                 }))
         };
-        let menu = col()
-            .gap(px(1.))
-            .when(!of.is_empty(), |d| {
-                d.child(entry("select-copy", "copy", "Copy", |ui, _, cx| ui.copy_selected(false, cx))).child(entry(
-                    "select-markdown",
-                    "code",
-                    "Copy as Markdown",
-                    |ui, _, cx| ui.copy_selected(true, cx),
-                ))
-            })
-            .child(entry("select-all", "stack", "Select all", |ui, salty, _| {
-                ui.selecting[usize::from(salty)].select_all()
-            }));
+        let menu =
+            col()
+                .gap(px(1.))
+                .when(!of.is_empty(), |d| {
+                    d.child(entry("select-copy", "copy", t("Copy"), |ui, _, cx| ui.copy_selected(false, cx))).child(
+                        entry("select-markdown", "code", t("Copy as Markdown"), |ui, _, cx| ui.copy_selected(true, cx)),
+                    )
+                })
+                .child(entry("select-all", "stack", t("Select all"), |ui, salty, _| {
+                    ui.selecting[usize::from(salty)].select_all()
+                }));
         let menu = overlays::popover(menu, cx).w(px(WIDTH)).measure("select-menu", cx);
         let place = anchored().position(at).snap_to_window_with_margin(Edges::all(px(8.)));
         Some(deferred(place.child(menu)))

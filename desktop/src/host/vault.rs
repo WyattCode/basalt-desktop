@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::t;
 use std::{fs, path::Path};
 pub trait Vault: Send + Sync {
     /// Let the user unlock or create their keyring before the Manager issues a credential.
@@ -184,11 +185,11 @@ pub(super) mod linux {
         Ok(())
     }
     fn file() -> Result<PathBuf> {
-        Ok(crate::host::profile().context("Could not locate the desktop data folder.")?.join("device-tokens.json"))
+        Ok(crate::host::profile().context(t("Could not locate the desktop data folder."))?.join("device-tokens.json"))
     }
     pub(super) fn read(path: &Path) -> Result<serde_json::Map<String, V>> {
         match fs::read(path) {
-            Ok(b) => Ok(serde_json::from_slice(&b).context("Invalid device token file.")?),
+            Ok(b) => Ok(serde_json::from_slice(&b).context(t("Invalid device token file."))?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
             Err(e) => Err(e.into()),
         }
@@ -199,7 +200,7 @@ pub(super) mod linux {
     }
     /// Replace the token file atomically. The temporary file is created with mode 0600.
     pub(super) fn write(path: &Path, tokens: &serde_json::Map<String, V>) -> Result<()> {
-        let dir = path.parent().context("Invalid device token path.")?;
+        let dir = path.parent().context(t("Invalid device token path."))?;
         fs::create_dir_all(dir)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         serde_json::to_writer_pretty(&mut tmp, tokens)?;
@@ -339,13 +340,15 @@ impl Store {
         // Preserve older system-encrypted profiles until the user pairs again.
         let source = if file.exists() { file.clone() } else { profile.join("machines.json") };
         let mut doc: V = match fs::read(&source) {
-            Ok(b) => serde_json::from_slice(&b).context("Invalid machine metadata. Repair the file before pairing.")?,
+            Ok(b) => {
+                serde_json::from_slice(&b).context(t("Invalid machine metadata. Repair the file before pairing."))?
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({"machines":[],"current":null}),
             Err(e) => return Err(e.into()),
         };
-        let rows = doc["machines"].as_array_mut().context("Invalid machine list.")?;
+        let rows = doc["machines"].as_array_mut().context(t("Invalid machine list."))?;
         for row in rows {
-            let obj = row.as_object_mut().context("Invalid machine.")?;
+            let obj = row.as_object_mut().context(t("Invalid machine."))?;
             if obj.remove("token").is_some() {
                 obj.insert("needsPairing".into(), json!(true));
             }
@@ -361,7 +364,7 @@ impl Store {
         Ok(())
     }
     pub fn find(&self, id: &str) -> Result<&V> {
-        list(&self.doc["machines"]).iter().find(|m| m["id"] == id).context("Pair a machine first.")
+        list(&self.doc["machines"]).iter().find(|m| m["id"] == id).context(t("Pair a machine first."))
     }
     pub fn current(&self) -> V {
         self.find(text(&self.doc["current"])).cloned().unwrap_or_default()
@@ -401,8 +404,9 @@ impl Store {
         self.vault.prepare().map_err(Keychain::plain)
     }
     pub fn add(&mut self, mut m: V) -> Result<V> {
-        let secret = m.as_object_mut().context("Invalid machine.")?.remove("token").context("No device token.")?;
-        ensure!(!text(&secret).is_empty() && text(&m["fingerprint"]).len() == 64, "Incomplete pairing reply.");
+        let secret =
+            m.as_object_mut().context(t("Invalid machine."))?.remove("token").context(t("No device token."))?;
+        ensure!(!text(&secret).is_empty() && text(&m["fingerprint"]).len() == 64, t("Incomplete pairing reply."));
         let id = hex::encode(rand::random::<[u8; 16]>());
         m["id"] = json!(id);
         let mut doc = self.doc.clone();

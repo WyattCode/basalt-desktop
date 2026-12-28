@@ -1,3 +1,4 @@
+use crate::i18n::t;
 use crate::state::*;
 use serde_json::{Value as V, json};
 
@@ -48,7 +49,7 @@ impl State {
             return;
         }
         let Ok(n @ 0..=50) = self.field("engine-keep").trim().parse::<u64>() else {
-            self.error = "Enter a whole number from 0 to 50.".into();
+            self.error = t("Enter a whole number from 0 to 50.").into();
             return;
         };
         self.patch_preferences(json!({"engine_keep":n}));
@@ -77,10 +78,10 @@ impl State {
                 s.invalidate_fit(false);
                 s.inventory();
                 s.fetch("/m/v1/storage");
-                s.notice = "Models folder changed.".into();
+                s.notice = t("Models folder changed.").into();
             } else {
                 s.get("/m/v1/engine", |s, v| s.engine = v);
-                s.notice = "Engine version limit saved.".into();
+                s.notice = t("Engine version limit saved.").into();
             }
         });
     }
@@ -89,7 +90,7 @@ impl State {
             return;
         }
         if !target.available(self) {
-            self.error = "The selection changed. Refresh Settings and try again.".into();
+            self.error = t("The selection changed. Refresh Settings and try again.").into();
             return;
         }
         self.removal = Some(target);
@@ -103,7 +104,7 @@ impl State {
         let Some(target) = self.removal.take() else { return };
         self.modal = None;
         if !target.on_page(self) || !target.available(self) || self.data("settings-busy") == true {
-            self.error = "The selection changed. Refresh Settings and try again.".into();
+            self.error = t("The selection changed. Refresh Settings and try again.").into();
             return;
         }
         let args = match target {

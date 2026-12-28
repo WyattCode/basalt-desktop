@@ -1,4 +1,5 @@
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tf};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 pub(super) const THUMBNAIL_FIT: ObjectFit = ObjectFit::Contain;
@@ -25,10 +26,16 @@ pub fn size(n: f64) -> String {
         format!("{:.1} MB", n / 1048576.)
     }
 }
+/// A file's name as it is shown: Basalt names a pasted image itself.
+fn shown_name(file: &V) -> String {
+    let name = text(&file["name"]);
+    let shown = if name == "pasted image" { t("pasted image") } else { name };
+    shown.to_owned()
+}
 pub fn picture(id: String, file: &V, cx: &Cx) -> Div {
-    let name = text(&file["name"]).to_owned();
+    let name = shown_name(file);
     let Some(image) = attached(&file["image"]) else {
-        return label(format!("No preview available for {name}."), 13., SOFT);
+        return label(tf("No preview available for {0}.", &[&name]), 13., SOFT);
     };
     let shot = img(image).object_fit(ObjectFit::Contain).w(px(190.)).h(px(125.)).rounded_md();
     let file = file.clone();
@@ -39,13 +46,13 @@ pub fn picture(id: String, file: &V, cx: &Cx) -> Div {
 }
 pub fn preview(s: &State) -> (String, Div) {
     let f = s.data("picture");
-    let name = text(&f["name"]).to_owned();
+    let name = shown_name(f);
     let Some(image) = attached(&f["image"]) else {
-        return (name, label("The image could not be read.", 14., RED));
+        return (name, label(t("The image could not be read."), 14., RED));
     };
     let body = col().gap(px(8.)).child(img(image.clone()).object_fit(ObjectFit::Contain).w_full().h(px(420.))).child(
         row().justify_between().child(label(size(number(&f["size"])), 13., SOFT)).child(
-            control("copy", "Copy image")
+            control("copy", t("Copy image"))
                 .id("copy-image")
                 .cursor_pointer()
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_image(&image))),
@@ -60,14 +67,15 @@ pub fn sent(files: &[V], key: &str, cx: &Cx) -> Div {
         }
         let mut detail = size(number(&f["size"]));
         if !text(&f["text"]).is_empty() {
-            detail.push_str(&format!(" · {} lines", text(&f["text"]).split('\n').count()))
+            detail.push_str(&tf(" · {0} lines", &[&text(&f["text"]).split('\n').count()]))
         }
-        row().gap(px(8.)).bg(rgb(CARD)).rounded_md().p(px(10.)).child(icon("file")).child(
-            col()
-                .min_w_0()
-                .child(label(text(&f["name"]).to_owned(), 14., FG).truncate())
-                .child(label(detail, 12., SOFT)),
-        )
+        row()
+            .gap(px(8.))
+            .bg(rgb(CARD))
+            .rounded_md()
+            .p(px(10.))
+            .child(icon("file"))
+            .child(col().min_w_0().child(label(shown_name(f), 14., FG).truncate()).child(label(detail, 12., SOFT)))
     }))
 }
 pub fn draft(files: &[V], salty: bool, cx: &Cx) -> Div {
@@ -93,10 +101,7 @@ pub fn draft(files: &[V], salty: bool, cx: &Cx) -> Div {
             .max_w(px(220.))
             .child(thumb)
             .child(
-                label(text(&f["name"]).to_owned(), 13., FG)
-                    .min_w_0()
-                    .truncate()
-                    .debug_selector(|| format!("draft-name-{salty}-{i}")),
+                label(shown_name(f), 13., FG).min_w_0().truncate().debug_selector(|| format!("draft-name-{salty}-{i}")),
             )
             .child(action(
                 cx,

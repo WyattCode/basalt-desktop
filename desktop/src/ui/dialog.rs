@@ -1,5 +1,6 @@
 //! Dialog surfaces, action rows and confirmation prompts.
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tm};
 
 pub(super) fn dismiss_dialog(s: &mut State) {
     match s.modal.take().as_deref() {
@@ -47,7 +48,7 @@ pub(super) fn dialog_header(title: impl Into<SharedString>, id: &'static str, cl
         .flex_none()
         .gap(px(12.))
         .child(dialog_heading(title).flex_1().min_w_0().truncate())
-        .child(icon_button(cx, id, "x", "Close", close).mr(px(-8.)))
+        .child(icon_button(cx, id, "x", t("Close"), close).mr(px(-8.)))
 }
 
 pub(super) fn dialog_heading(title: impl Into<SharedString>) -> Div {
@@ -70,7 +71,7 @@ pub(super) fn dialog_accept(title: &'static str) -> Div {
 }
 
 pub(super) fn dialog_cancel() -> Div {
-    dialog_cancel_style("Cancel")
+    dialog_cancel_style(t("Cancel"))
 }
 pub(super) fn dialog_cancel_style(word: &'static str) -> Div {
     page_button(word, 0xe9eaec).hover(|d| d.border_color(rgb(0x404146)))
@@ -120,7 +121,7 @@ impl DialogPrompt {
     ) -> Self {
         Self {
             body: dialog_body().child(dialog_heading(title)).child(dialog_summary(summary)),
-            cancel: "Cancel",
+            cancel: t("Cancel"),
             confirm,
             submit,
             destructive: false,
@@ -144,9 +145,9 @@ impl DialogPrompt {
         self
     }
     pub(super) fn show(self, s: &State, cx: &Cx) -> Div {
-        let body = self
-            .body
-            .when(!s.error.is_empty(), |d| d.child(label(s.error.clone(), 14., RED).measure("prompt-error", cx)));
+        let body = self.body.when(!s.error.is_empty(), |d| {
+            d.child(label(tm(&s.error).into_owned(), 14., RED).measure("prompt-error", cx))
+        });
         let accept = if self.destructive { dialog_danger(self.confirm) } else { dialog_accept(self.confirm) };
         let footer = dialog_actions()
             .measure("prompt-actions", cx)
@@ -156,7 +157,7 @@ impl DialogPrompt {
                 dialog_cancel_style(self.cancel).measure("prompt-cancel", cx),
                 dismiss_dialog,
             ))
-            .when(self.saving, |d| d.child(dialog_disabled("Saving…")))
+            .when(self.saving, |d| d.child(dialog_disabled(t("Saving…"))))
             .when(!self.saving, |d| {
                 d.child(action(cx, "prompt-accept", accept.measure("prompt-accept", cx), self.submit))
             });
@@ -176,7 +177,7 @@ impl Desktop {
                         scroll("dialog-error")
                             .flex_initial()
                             .max_h(px(84.))
-                            .child(label(self.s.error.clone(), 14., RED).flex_none()),
+                            .child(label(tm(&self.s.error).into_owned(), 14., RED).flex_none()),
                     )
                 })
                 .child(content.min_h_0()),

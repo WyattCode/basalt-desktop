@@ -4,15 +4,41 @@ use super::{
     step_row::*,
     *,
 };
-use basalt_desktop::entry::Suggestion;
+use basalt_desktop::{
+    entry::Suggestion,
+    i18n::{self, Lang, t, tf, tm},
+};
 use std::ops::Range;
+
+/// An error of a reply as the Agent wrote it, in the reader's words.
+pub(super) fn shown_error(error: &str) -> String {
+    // how often it was tried follows what the last try said
+    if let Some((said, tries)) = error.strip_suffix(" times.").and_then(|e| e.rsplit_once(" Tried ")) {
+        return format!("{}{}", shown_error(said), tf(" Tried {0} times.", &[&tries]));
+    }
+    tm(error).into_owned()
+}
+
+/// A reply's speed as the Agent writes it: "12 tok/s · 0.40 s to first token · 90 tokens".
+pub(super) fn shown_stats(stats: &str) -> String {
+    let part = |part: &str| {
+        if let Some(seconds) = part.strip_suffix(" s to first token") {
+            tf("{0} s to first token", &[&seconds])
+        } else if let Some(n) = part.strip_suffix(" tokens") {
+            tf("{0} tokens", &[&n])
+        } else {
+            part.to_owned()
+        }
+    };
+    stats.split(" · ").map(part).collect::<Vec<_>>().join(" · ")
+}
 
 /// The label in a suggest_config card's bar: "Engine", "Server", or "Model" for a model entry.
 fn config_card_label(target: &str) -> String {
     match target {
-        "engine" => "Engine",
-        "server" => "Server",
-        _ => "Model",
+        "engine" => t("Engine"),
+        "server" => t("Server"),
+        _ => t("Model"),
     }
     .into()
 }
@@ -108,7 +134,7 @@ fn waiting_label() -> Div {
         .gap(px(8.))
         .items_center()
         .child(steps::pulsing_hexagon(ASKING, 10., 11.))
-        .child(label("Waiting for you", 13., ASKING).line_height(px(20.15)))
+        .child(label(t("Waiting for you"), 13., ASKING).line_height(px(20.15)))
 }
 /// Why a reply waits to be asked for again, or why its first text was replaced. The Agent words it.
 fn retry_line(retry: &V) -> Option<Div> {
@@ -118,7 +144,7 @@ fn retry_line(retry: &V) -> Option<Div> {
         .items_center()
         .debug_selector(|| "reply-retry".into())
         .when(retry["waiting"] == true, |d| d.child(steps::spinner()))
-        .child(label(why.to_owned(), 13., SOFT).line_height(px(20.15)));
+        .child(label(tm(why).into_owned(), 13., SOFT).line_height(px(20.15)));
     (!why.is_empty()).then_some(line)
 }
 fn thought_text(at: &At, thought: &str, nested: bool, stream: &streaming::Stream) -> Stateful<Div> {
@@ -166,10 +192,25 @@ impl ThoughtClock {
 }
 
 fn count(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+    let one = n == 1;
+    let words = match word {
+        "tool" if one => t("{0} tool"),
+        "tool" => t("{0} tools"),
+        "thought" if one => t("{0} thought"),
+        "thought" => t("{0} thoughts"),
+        "tool call" if one => t("{0} tool call"),
+        "tool call" => t("{0} tool calls"),
+        _ if one => t("{0} step"),
+        _ => t("{0} steps"),
+    };
+    words.replace("{0}", &n.to_string())
 }
-fn duration(t: f64) -> String {
-    if t > 0. { format!(" for {:.0} s", t.round().max(1.)) } else { String::new() }
+fn duration(seconds: f64) -> String {
+    if seconds > 0. { tf(" for {0} s", &[&format!("{:.0}", seconds.round().max(1.))]) } else { String::new() }
+}
+/// Puts the items of a short list side by side.
+fn listed(items: Vec<String>, chinese: &str) -> String {
+    items.join(if i18n::lang() == Lang::Zh { chinese } else { ", " })
 }
 impl Desktop {
     fn activity_item(&self, a: &Activity, i: usize, cx: &Cx) -> Div {
@@ -186,9 +227,9 @@ impl Desktop {
                 if !open {
                     stream.closed(&key);
                 }
-                let t =
+                let seconds =
                     number(self.s.data(&format!("thought/{}/{}/{}", a.salty, self.s.conv(a.salty).id, a.first + turn)));
-                let verb = if *thinking { "Thinking".to_owned() } else { format!("Thought{}", duration(t)) };
+                let verb = if *thinking { t("Thinking").to_owned() } else { tf("Thought{0}", &[&duration(seconds)]) };
                 let line = row_label(
                     Step { verb, target: String::new(), symbol: "bulb", meta: String::new(), running: *thinking },
                     a.salty,
@@ -242,14 +283,14 @@ impl Desktop {
                     }
                 }
             }
-            let verb = [(tools, "tool"), (i - start - tools, "thought")]
+            let counts = [(tools, "tool"), (i - start - tools, "thought")]
                 .into_iter()
                 .filter(|(n, _)| *n > 0)
                 .map(|(n, w)| count(n, w))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect::<Vec<_>>();
+            let verb = listed(counts, "，");
             let line = row_label(
-                Step { verb, target: String::new(), symbol: "stack", meta: names.join(", "), running: false },
+                Step { verb, target: String::new(), symbol: "stack", meta: listed(names, "、"), running: false },
                 a.salty,
                 open,
                 true,
@@ -272,7 +313,7 @@ impl Desktop {
         let key = format!("summary/{salty}/{}/{at}", self.s.conv(salty).id);
         let open = self.s.data(&key) == true;
         let line = row().group("summary").gap(px(8.)).py(px(2.)).child(arrow(open)).child(
-            label("Earlier messages summarized", 13., SOFT)
+            label(t("Earlier messages summarized"), 13., SOFT)
                 .line_height(px(20.15))
                 .group_hover("summary", |d| d.text_color(rgb(0xe9eaec))),
         );
@@ -359,8 +400,8 @@ impl Desktop {
                         title_line(step.verb, step.target, 13.).flex_1()
                     } else {
                         told = writes;
-                        let does = if writes { "Writing" } else { "Working" };
-                        label(if reply.thinking { "Thinking" } else { does }, 13., SOFT)
+                        let does = if writes { t("Writing") } else { t("Working") };
+                        label(if reply.thinking { t("Thinking") } else { does }, 13., SOFT)
                             .line_height(px(20.15))
                             .group_hover("activity", |d| d.text_color(rgb(0xe9eaec)))
                     })
@@ -371,7 +412,7 @@ impl Desktop {
                 let title = if reply.fold.iter().any(|x| matches!(x, Item::Step(..))) {
                     // a reply that went on after an answer took both times
                     let took = group.iter().filter_map(|t| t["took"].as_f64()).sum();
-                    format!("Worked{} · {}", duration(took), count(steps, "step"))
+                    tf("Worked{0} · {1}", &[&duration(took), &count(steps, "step")])
                 } else {
                     let seconds = reply
                         .fold
@@ -383,7 +424,7 @@ impl Desktop {
                             _ => None,
                         })
                         .sum();
-                    format!("Thought{}", duration(seconds))
+                    tf("Thought{0}", &[&duration(seconds)])
                 };
                 line = line.child(arrow(open)).child(
                     label(title, 13., SOFT)
@@ -398,7 +439,7 @@ impl Desktop {
                 .when_some(command, |d, (call, _)| d.child(self.command_tools(&call, cx)))
                 .when(reply.thinking && !salty, |d| {
                     let link = div().py(px(2.)).flex_none().measure("answer-now", cx).child(underlined_label(
-                        "Answer now",
+                        t("Answer now"),
                         13.,
                         SOFT,
                     ));
@@ -434,7 +475,7 @@ impl Desktop {
             let mut meta: Vec<String> = text(&group[i]["stats"])
                 .split(" · ")
                 .filter(|p| !p.is_empty() && !p.ends_with(" tokens"))
-                .map(String::from)
+                .map(shown_stats)
                 .collect();
             if reply.tools > 0 {
                 meta.push(count(reply.tools, "tool call"))
@@ -469,7 +510,7 @@ impl Desktop {
                 .when(salty && first == 1, |d| d.measure("salty-answer", cx));
             d = d.child(answer);
         } else if live && !waits && reply.fold.is_empty() && reply.waiting.is_empty() && !writes {
-            d = d.child(label("Working", 13., SOFT));
+            d = d.child(label(t("Working"), 13., SOFT));
         }
         if writes {
             d = d.child(self.writing_view(width, told || waits, cx));
@@ -478,7 +519,7 @@ impl Desktop {
     }
     /// A question is sent and nothing of its reply is here yet.
     pub(super) fn working_row(&self) -> Div {
-        row().gap(px(8.)).child(steps::spinner()).child(label("Working", 13., SOFT))
+        row().gap(px(8.)).child(steps::spinner()).child(label(t("Working"), 13., SOFT))
     }
 }
 #[cfg(test)]

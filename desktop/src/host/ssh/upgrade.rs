@@ -3,6 +3,7 @@
 //! beside the connection; one speaking an older protocol gets no other request until its update finished. The update
 //! reports `manager:update`, and one that failed is not tried again in this session.
 use super::*;
+use crate::i18n::{t, tf, tm};
 use semver::Version;
 use tokio::sync::Notify;
 
@@ -48,16 +49,16 @@ enum Plan {
 /// Only a Manager speaking a newer protocol than this Desktop blocks for good: an older one is replaced from the
 /// bundle (docs/protocol.md, "Updates").
 fn plan(hello: &V, current: &str) -> Result<Plan> {
-    ensure!(hello["product"] == "basalt-manager", "This is not a Basalt Manager.");
+    ensure!(hello["product"] == "basalt-manager", t("This is not a Basalt Manager."));
     let ours = u64::from(basalt_common::MANAGER_PROTOCOL);
-    let protocol = hello["protocol"].as_u64().context("This is not a Basalt Manager.")?;
-    ensure!(protocol <= ours, "This Manager is newer than Basalt Desktop. Update Basalt Desktop to use it.");
-    let running = Version::parse(text(&hello["version"])).context("This is not a Basalt Manager.")?;
+    let protocol = hello["protocol"].as_u64().context(t("This is not a Basalt Manager."))?;
+    ensure!(protocol <= ours, t("This Manager is newer than Basalt Desktop. Update Basalt Desktop to use it."));
+    let running = Version::parse(text(&hello["version"])).context(t("This is not a Basalt Manager."))?;
     let older = running < Version::parse(current)?;
     // An older protocol always ships with an older version. Anything else is a build the bundle cannot replace.
     ensure!(
         protocol == ours || older,
-        "This Manager does not match Basalt Desktop. Add the machine again to reinstall it."
+        t("This Manager does not match Basalt Desktop. Add the machine again to reinstall it.")
     );
     Ok(match (older, protocol == ours) {
         (false, _) => Plan::Use,
@@ -71,7 +72,7 @@ fn plan(hello: &V, current: &str) -> Result<Plan> {
 pub(in crate::host) struct Updating;
 impl std::fmt::Display for Updating {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Updating the Manager.")
+        f.write_str(t("Updating the Manager."))
     }
 }
 
@@ -87,10 +88,10 @@ fn decide(host: &Host, m: &V, plan: &Plan, queue: bool) -> Result<()> {
     };
     if let Some(reason) = host.upgrades.lock().unwrap().failed(id, from) {
         // The working version stays. One too old to talk to stays blocked until the machine is added again.
-        ensure!(!first, "Manager not updated. {reason} Add the machine again to retry.");
+        ensure!(!first, tf("Manager not updated. {0} Add the machine again to retry.", &[&reason]));
         return Ok(());
     }
-    ensure!(ssh || !first, "This Manager is older than Basalt Desktop. Update it on that machine.");
+    ensure!(ssh || !first, t("This Manager is older than Basalt Desktop. Update it on that machine."));
     if ssh && queue {
         host.queue_upgrade(m, from.clone());
     }
@@ -208,12 +209,12 @@ impl Host {
     pub(in crate::host) async fn stop_for_update(&self, args: &V) -> Result<V> {
         let m = self.store.lock().await.current();
         let id = text(&m["id"]);
-        ensure!(m["kind"] == "ssh" && m["lan"] != true && args[0] == id, "The machine changed.");
-        let wake = self.upgrades.lock().unwrap().running.get(id).cloned().context("The update ended.")?;
+        ensure!(m["kind"] == "ssh" && m["lan"] != true && args[0] == id, t("The machine changed."));
+        let wake = self.upgrades.lock().unwrap().running.get(id).cloned().context(t("The update ended."))?;
         let remote = self.open(id, Checked::No).await?;
-        ensure!(matches!(plan(&hello(&remote).await?, VERSION)?, Plan::UpdateFirst(_)), "The Manager changed.");
+        ensure!(matches!(plan(&hello(&remote).await?, VERSION)?, Plan::UpdateFirst(_)), t("The Manager changed."));
         let status = remote.call("GET", "/m/v1/server", &V::Null).await?;
-        ensure!(engine_pid(&status).is_some() && status["pid"] == args[1], "The engine changed.");
+        ensure!(engine_pid(&status).is_some() && status["pid"] == args[1], t("The engine changed."));
         remote.call("POST", "/m/v1/server/stop", &V::Null).await?;
         wake.notify_one();
         Ok(V::Null)
@@ -287,7 +288,7 @@ impl Host {
             Plan::Update(from) => (from, false),
             Plan::UpdateFirst(from) => (from, true),
         };
-        ensure!(!replaced, "The previous version is still running.");
+        ensure!(!replaced, t("The previous version is still running."));
         *tried = from.clone();
         // The Manager repeats this check under its maintenance lock right before it stops.
         let status = remote.call("GET", "/m/v1/server", &V::Null).await?;
@@ -301,7 +302,7 @@ impl Host {
         let platform = format!("{}-{}", text(&info["os"]), text(&info["arch"]));
         match tokio::time::timeout(Duration::from_secs(180), target.upgrade(self, &platform, &from)).await {
             Ok(result) => Ok(if result? { Round::Replaced } else { Round::Busy }),
-            Err(_) => bail!("The update took too long."),
+            Err(_) => bail!(t("The update took too long.")),
         }
     }
 }
@@ -311,13 +312,13 @@ fn reason(stderr: &str, windows: bool) -> String {
     let mut lines = stderr.lines().map(str::trim).filter(|l| !l.is_empty());
     let line = if windows { lines.next() } else { lines.next_back() };
     let line = line.unwrap_or("The update did not finish.");
-    line.strip_prefix("basalt-manager: error: ").unwrap_or(line).to_owned()
+    tm(line.strip_prefix("basalt-manager: error: ").unwrap_or(line)).into_owned()
 }
 
 impl Target<'_> {
     /// Upload the bundled Manager and run its upgrade transaction outside the SSH session. Ok(false): it was busy.
     async fn upgrade(&self, host: &Host, platform: &str, from: &Version) -> Result<bool> {
-        ensure!(matches!(platform, "linux-x64" | "windows-x64"), "Unsupported SSH Manager platform.");
+        ensure!(matches!(platform, "linux-x64" | "windows-x64"), t("Unsupported SSH Manager platform."));
         let bin = asset(&host.profile, "manager", platform).await?;
         let sha = crate::bundle::find("manager", platform)?.sha;
         let win = platform == "windows-x64";
@@ -332,7 +333,7 @@ impl Target<'_> {
         } else {
             self.run(&format!("cd ~/{DIR} && pwd"), false).await?
         };
-        ensure!(!dir.is_empty() && !dir.contains(['\r', '\n', '\0']), "Invalid Manager directory.");
+        ensure!(!dir.is_empty() && !dir.contains(['\r', '\n', '\0']), t("Invalid Manager directory."));
         let path = if win { format!("/{}/{name}.exe", dir.replace('\\', "/")) } else { format!("{dir}/{name}") };
         self.upload(&bin, &path).await?;
         let script = if win {

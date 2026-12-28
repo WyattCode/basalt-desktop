@@ -1,4 +1,4 @@
-use crate::{project::join, state::*};
+use crate::{i18n::t, project::join, state::*};
 use serde_json::{Value as V, json};
 use std::collections::HashSet;
 
@@ -268,7 +268,7 @@ impl State {
             }
             if v["writable"] != true || v["path"] != path {
                 s.cache.insert("listing".into(), v);
-                s.error = "Choose a writable folder.".into();
+                s.error = t("Choose a writable folder.").into();
                 return;
             }
             match s.modal.take().as_deref() {

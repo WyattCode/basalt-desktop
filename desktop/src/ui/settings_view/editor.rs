@@ -1,4 +1,5 @@
 use super::*;
+use basalt_desktop::i18n::{t, tf, tm};
 
 fn ask(s: &mut State, reason: &str) {
     let draft = s.field("settings-draft").to_owned();
@@ -17,10 +18,11 @@ fn config_bar(s: &State, cx: &Cx) -> Div {
     let mut add = |title: &'static str, error: Option<(&str, usize)>, waiting: bool| {
         let mut item = row().gap(px(8.)).flex_none();
         if let Some((msg, line)) = error {
-            let value = if line > 0 { format!("{msg}, line {line}") } else { msg.into() };
+            // Salty is told the reason as it came; the person reads it in the app's language.
             if reason.is_empty() {
-                reason = value.clone();
+                reason = if line > 0 { format!("{msg}, line {line}") } else { msg.into() };
             }
+            let value = if line > 0 { tf("{0}, line {1}", &[&tm(msg), &line]) } else { tm(msg).into_owned() };
             item =
                 item.child(steps::status_hexagon(RED)).child(label(value, 13., INK).line_height(px(20.15)).truncate());
             checks = std::mem::replace(&mut checks, div()).child(item.id(title).cursor_pointer().on_click(
@@ -38,7 +40,7 @@ fn config_bar(s: &State, cx: &Cx) -> Div {
             };
             let title = if waiting { title.trim_end_matches(" OK") } else { title };
             checks = std::mem::replace(&mut checks, div())
-                .child(item.child(mark).child(label(title, 13., SOFT).line_height(px(20.15))));
+                .child(item.child(mark).child(label(t(title), 13., SOFT).line_height(px(20.15))));
         }
     };
     let syntax = check["syntax"].as_str().map(|m| (m, check["line"].as_u64().unwrap_or_default() as usize));
@@ -63,14 +65,14 @@ fn config_bar(s: &State, cx: &Cx) -> Div {
     }
     if !reason.is_empty() {
         checks =
-            checks.child(action(cx, "settings-ask-error", label("Ask Salty", 13., SOFT), move |s| ask(s, &reason)));
+            checks.child(action(cx, "settings-ask-error", label(t("Ask Salty"), 13., SOFT), move |s| ask(s, &reason)));
     }
     let title = if s.data("config-busy") == true {
-        "Saving"
+        t("Saving")
     } else if s.server["state"] == "running" {
-        "Save and restart"
+        t("Save and restart")
     } else {
-        "Save"
+        t("Save")
     };
     row()
         .mt(px(10.))
@@ -82,7 +84,7 @@ fn config_bar(s: &State, cx: &Cx) -> Div {
             d.child(action(
                 cx,
                 "settings-discard",
-                quiet_button("Discard").measure("settings-discard", cx),
+                quiet_button(t("Discard")).measure("settings-discard", cx),
                 State::discard_settings_draft,
             ))
         })
@@ -214,11 +216,11 @@ impl Desktop {
                     .id("settings-copy")
                     .cursor_pointer()
                     .tooltip({
-                        let hint = SharedString::from(format!("Copy path · {path}"));
+                        let hint = SharedString::from(tf("Copy path · {0}", &[&path]));
                         move |_, cx| cx.new(|_| Tip(hint.clone())).into()
                     })
                     .on_click(cx.listener(move |ui, _, _, cx| {
-                        ui.copy_text(path.clone(), "Copied the path.", cx);
+                        ui.copy_text(path.clone(), t("Copied the path."), cx);
                     })),
             )
             .when(!viewing, |d| {
@@ -235,11 +237,11 @@ impl Desktop {
                             .text_size(px(13.))
                             .hover(|d| d.bg(rgb(HOVER)).text_color(rgb(FG)))
                             .child(shell::icon("hex").size(px(17.)))
-                            .child("Ask Salty")
+                            .child(t("Ask Salty"))
                             .measure("settings-salty", cx),
                         |s| ask(s, ""),
                     )
-                    .tooltip(|_, cx| cx.new(|_| Tip("Ask Salty about this file".into())).into()),
+                    .tooltip(|_, cx| cx.new(|_| Tip(t("Ask Salty about this file").into())).into()),
                 )
             });
         let mut content = col().flex_none().measure("settings-config", cx).child(file);
@@ -258,7 +260,7 @@ impl Desktop {
                         .border_color(rgb(0x27282c))
                         .rounded(px(10.))
                         .py(px(14.))
-                        .when(diff.is_empty(), |d| d.child(label("Same as the running file", 13., SOFT)))
+                        .when(diff.is_empty(), |d| d.child(label(t("Same as the running file"), 13., SOFT)))
                         .child({
                             let lines = code::Diff::new(diff, "config.json");
                             col().children((0..lines.len()).map(|i| lines.line(i)))
@@ -268,15 +270,15 @@ impl Desktop {
                     row()
                         .gap(px(8.))
                         .mt(px(10.))
-                        .child(label(format!("Save {} against the running file", text(&save["id"])), 13., DIM).flex_1())
-                        .child(action(cx, "settings-unview", quiet_button("Back to the editor"), |s| {
+                        .child(label(tf("Save {0} against the running file", &[&text(&save["id"])]), 13., DIM).flex_1())
+                        .child(action(cx, "settings-unview", quiet_button(t("Back to the editor")), |s| {
                             s.cache.remove("settings-viewing");
                         }))
                         .when(!diff.is_empty(), |d| {
                             d.child(action(
                                 cx,
                                 "settings-rollback",
-                                dialog_accept("Roll back to this save"),
+                                dialog_accept(t("Roll back to this save")),
                                 State::ask_rollback,
                             ))
                         }),
@@ -286,24 +288,27 @@ impl Desktop {
         }
         let mut history = list(s.data("/m/v1/config/history")).iter().collect::<Vec<_>>();
         history.sort_by_key(|v| std::cmp::Reverse(v["time"].as_i64().unwrap_or_default()));
-        content.child(self.cache_section(cx)).child(heading("Earlier saves").measure("settings-history", cx)).child(
+        content.child(self.cache_section(cx)).child(heading(t("Earlier saves")).measure("settings-history", cx)).child(
             rows()
                 .when(history.is_empty(), |d| {
                     d.child(
-                        empty("No earlier saves yet. The running file is kept here before every save.")
+                        empty(t("No earlier saves yet. The running file is kept here before every save."))
                             .measure("settings-no-history", cx),
                     )
                 })
                 .children(history.into_iter().take(12).enumerate().map(|(i, v)| {
                     let id = text(&v["id"]).to_owned();
                     let mut title = date(&v["time"]);
-                    title[..1].make_ascii_uppercase();
+                    // "today" takes a capital; a Chinese first character is more than one byte and has none.
+                    if let Some(first) = title.get_mut(..1) {
+                        first.make_ascii_uppercase();
+                    }
                     line(title, file_size(number(&v["size"])))
                         .when(viewing && s.data("saved")["id"] == id, |d| d.bg(rgb(SELECTED)))
                         .child(action(
                             cx,
                             ("saved", i),
-                            row().child(face("View changes")).when(i == 0, |d| d.measure("settings-version", cx)),
+                            row().child(face(t("View changes"))).when(i == 0, |d| d.measure("settings-version", cx)),
                             move |s| s.view_save(&id),
                         ))
                 })),

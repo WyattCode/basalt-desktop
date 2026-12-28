@@ -1,5 +1,6 @@
 use crate::{
     entry::{apply_entry, config},
+    i18n::{t, tf},
     state::*,
 };
 use basalt_common::context;
@@ -39,9 +40,9 @@ impl Editor {
 
     pub fn mode_problem(&self, mode: &str, count: usize) -> Option<String> {
         if mode == "peer" && self.peer_max > 0 && count > self.peer_max {
-            Some(format!("Max {} cards", self.peer_max))
+            Some(tf("Max {0} cards", &[&self.peer_max]))
         } else if self.unsupported.iter().any(|v| v == mode) {
-            Some(format!("{} not supported", if mode == "peer" { "Peer" } else { "Split" }))
+            Some(if mode == "peer" { t("Peer not supported") } else { t("Split not supported") }.to_owned())
         } else {
             None
         }
@@ -78,7 +79,7 @@ impl Editor {
             .filter(|m| m["alias"] == self.original["alias"] || m["model"] == self.original["model"])
             .collect();
         if (self.existing && matching != [&self.original]) || (!self.existing && !matching.is_empty()) {
-            return Err("The model entry changed. Reopen settings before saving.".into());
+            return Err(t("The model entry changed. Reopen settings before saving.").into());
         }
         apply_entry(source, &self.draft)
     }
@@ -102,7 +103,7 @@ impl State {
             && n as f64 > ctx
         {
             fixes.push(ModelFix {
-                label: format!("Use {} context", crate::fit::context(n as f64)),
+                label: tf("Use {0} context", &[&crate::fit::context(n as f64)]),
                 changes: json!({"max-context":n}),
             });
         }
@@ -111,13 +112,13 @@ impl State {
             let n = context::longest(m, kv, (ctx as u64).saturating_sub(1));
             if n >= crate::fit::DEFAULT_CONTEXT {
                 fixes.push(ModelFix {
-                    label: format!("Use {} context", crate::fit::context(n as f64)),
+                    label: tf("Use {0} context", &[&crate::fit::context(n as f64)]),
                     changes: json!({"max-context":n}),
                 });
             }
             for name in list(&self.editor.kv["supported"]).iter().map(text) {
                 if !name.is_empty() && name != kv && ctx > 0. && number(&limits[name]["starts"]) >= ctx {
-                    fixes.push(ModelFix { label: format!("Switch KV to {name}"), changes: json!({"kv":name}) });
+                    fixes.push(ModelFix { label: tf("Switch KV to {0}", &[&name]), changes: json!({"kv":name}) });
                 }
             }
         }
@@ -162,7 +163,7 @@ impl State {
             cards.sort_by_key(|g| std::cmp::Reverse(g["vram_mib"].as_u64().unwrap_or_default()));
             let name = |g: &V| text(&g["name"]).trim_start_matches("NVIDIA ").trim_start_matches("GeForce ").to_owned();
             if picked.len() == 1 && cards[0]["index"].as_u64() != picked[0].parse::<u64>().ok() {
-                add(format!("Use the {}", name(&cards[0])), json!({"gpu":cards[0]["index"].to_string()}));
+                add(tf("Use the {0}", &[&name(&cards[0])]), json!({"gpu":cards[0]["index"].to_string()}));
             }
             let current = text(&e.draft["gpu-mode"]);
             if let Some(extra) = cards.iter().find(|g| !picked.contains(&g["index"].to_string()))
@@ -173,13 +174,13 @@ impl State {
                 let mut ids = picked.clone();
                 ids.push(extra["index"].to_string());
                 ids.sort_by_key(|n| n.parse::<u32>().ok());
-                add(format!("Add the {}", name(extra)), json!({"gpu":ids.join(","),"gpu-mode":mode}));
+                add(tf("Add the {0}", &[&name(extra)]), json!({"gpu":ids.join(","),"gpu-mode":mode}));
             }
             if picked.len() > 1 {
                 for mode in modes {
                     if mode != current && e.mode_problem(mode, picked.len()).is_none() {
                         add(
-                            if mode == "peer" { "Run them as peers" } else { "Run them as split" }.into(),
+                            if mode == "peer" { t("Run them as peers") } else { t("Run them as split") }.into(),
                             json!({"gpu-mode":mode}),
                         );
                     }
@@ -249,7 +250,7 @@ impl State {
     pub fn open_model(&mut self, id: &str) {
         let Some(p) = self.local_pack(id) else { return };
         let Some(source) = self.config["text"].as_str() else {
-            self.error = "Wait for the model config to load.".into();
+            self.error = t("Wait for the model config to load.").into();
             return;
         };
         let cfg = match config(source) {
@@ -262,7 +263,7 @@ impl State {
         let mut entries = list(&cfg["models"]).iter().filter(|e| self.inventory_path(e) == p["path"].as_str());
         let existing = entries.next();
         if entries.next().is_some() {
-            self.error = "This file has multiple aliases. Edit the intended alias in Engine > Config.".into();
+            self.error = t("This file has multiple aliases. Edit the intended alias in Engine > Config.").into();
             return;
         }
         let original = match existing {
@@ -438,13 +439,13 @@ impl State {
         } else {
             match raw.parse::<u64>() {
                 Ok(n) if max > 0 && n > max => {
-                    let name = self.catalog(&self.editor.id)["name"].as_str().unwrap_or("This model");
-                    self.error = format!("{name} reads at most {} tokens.", crate::fit::grouped(max as f64));
+                    let name = self.catalog(&self.editor.id)["name"].as_str().unwrap_or(t("This model"));
+                    self.error = tf("{0} reads at most {1} tokens.", &[&name, &crate::fit::grouped(max as f64)]);
                     return false;
                 }
                 Ok(n) if n >= 1024 => json!(n),
                 _ => {
-                    self.error = "The context length is a whole number of at least 1,024 tokens.".into();
+                    self.error = t("The context length is a whole number of at least 1,024 tokens.").into();
                     return false;
                 }
             }
@@ -463,7 +464,7 @@ impl State {
                 return;
             }
             let revision = r.as_ref().map(|v| v["revision"].clone()).unwrap_or_default();
-            let draft = r.and_then(|v| s.editor.merge(v["text"].as_str().ok_or("The config could not be read.")?));
+            let draft = r.and_then(|v| s.editor.merge(v["text"].as_str().ok_or(t("The config could not be read."))?));
             let source = match draft {
                 Ok(t) => t,
                 Err(e) => {
@@ -475,7 +476,7 @@ impl State {
             let restart = s.editor.running;
             if restart != (s.server["state"] == "running") {
                 s.editor.saving = false;
-                s.error = "The engine state changed. Reopen settings before saving.".into();
+                s.error = t("The engine state changed. Reopen settings before saving.").into();
                 return;
             }
             let make: crate::server::settings_config::Remake =
@@ -488,7 +489,7 @@ impl State {
                 s.plans.answers.remove(&s.editor.id);
                 let edited = text(&s.editor.original["alias"]).to_owned();
                 s.editor = Default::default();
-                s.notice = "Saved model settings.".into();
+                s.notice = t("Saved model settings.").into();
                 s.refresh_models();
                 if restart {
                     s.restart_engine(&edited);

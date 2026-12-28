@@ -1,5 +1,6 @@
 use super::*;
 use basalt_desktop::engine::{experts_held, rates, tiers};
+use basalt_desktop::i18n::{t, tf, tm};
 use chrono::{Local, TimeZone};
 
 fn short(n: f64) -> String {
@@ -87,15 +88,15 @@ impl Stat {
 fn writing_detail(f: &V, writing: f64) -> String {
     let best = number(&f["best"]["decode"]["tok_s"]);
     let mut dec = if writing <= 0. {
-        "No reply yet"
+        t("No reply yet")
     } else if number(&f["live"]["tok_s"]) > 0. {
-        "Writing now"
+        t("Writing now")
     } else {
-        "Last reply"
+        t("Last reply")
     }
     .to_owned();
     if best > 0. && writing > 0. && writing <= best {
-        dec.push_str(&format!(" · best {}", short(best)));
+        dec.push_str(&tf(" · best {0}", &[&short(best)]));
     }
     dec
 }
@@ -104,41 +105,46 @@ fn writing_detail(f: &V, writing: f64) -> String {
 fn placement(s: &State) -> Stat {
     let f = &s.frame;
     if s.nothing_loaded() {
-        return Stat { title: "Weights in VRAM", value: String::new(), unit: "GiB", detail: "No model loaded".into() };
+        return Stat {
+            title: t("Weights in VRAM"),
+            value: String::new(),
+            unit: "GiB",
+            detail: t("No model loaded").into(),
+        };
     }
     if let Some([gpu, peer, cpu, disk]) = tiers(f) {
-        let rest = [(peer, "on the second card"), (cpu, "in RAM"), (disk, "on disk")]
+        let rest = [(peer, "{0}% on the second card"), (cpu, "{0}% in RAM"), (disk, "{0}% on disk")]
             .into_iter()
             .filter(|(n, _)| *n > 0.)
-            .map(|(n, place)| format!("{:.1}% {place}", 100. * n))
+            .map(|(n, place)| tf(place, &[&format!("{:.1}", 100. * n)]))
             .collect::<Vec<_>>();
         Stat {
-            title: "Experts in VRAM",
+            title: t("Experts in VRAM"),
             value: if gpu >= 0.9995 { "100".into() } else { format!("{:.1}", gpu * 100.) },
             unit: "%",
-            detail: if rest.is_empty() { "None in RAM".into() } else { rest.join(" · ") },
+            detail: if rest.is_empty() { t("None in RAM").into() } else { rest.join(" · ") },
         }
     } else if let Some((held, total)) = experts_held(f) {
         Stat {
-            title: "Experts in VRAM",
+            title: t("Experts in VRAM"),
             value: format!("{:.1}", 100. * held / total),
             unit: "%",
-            detail: format!("{} of {} held", grouped(held), grouped(total)),
+            detail: tf("{0} of {1} held", &[&grouped(held), &grouped(total)]),
         }
     } else {
         let gpu = number(&f["engine"]["gpu_weight_bytes"]);
         let host = number(&f["engine"]["host_weight_bytes"]);
         let gib = |n: f64| format!("{:.1}", n / 1073741824.);
         Stat {
-            title: "Weights in VRAM",
+            title: t("Weights in VRAM"),
             value: if gpu > 0. { gib(gpu) } else { String::new() },
             unit: "GiB",
             detail: if host > 0. {
-                format!("{} GiB in RAM", gib(host))
+                tf("{0} GiB in RAM", &[&gib(host)])
             } else if gpu > 0. {
-                "None in RAM".into()
+                t("None in RAM").into()
             } else {
-                "Not reported yet".into()
+                t("Not reported yet").into()
             },
         }
     }
@@ -153,11 +159,11 @@ pub(super) fn summary(s: &State, width: f32, cx: &Cx) -> Div {
         .iter()
         .find(|r| number(&r["prompt_ms"]) > 0. && number(&r["prompt_tokens"]) - number(&r["reused"]) >= 512.);
     let pre = if reading <= 0. {
-        "No prompt yet".into()
+        t("No prompt yet").into()
     } else if let Some(r) = prompt {
-        format!("Last long prompt, {} tokens", grouped(number(&r["prompt_tokens"])))
+        tf("Last long prompt, {0} tokens", &[&grouped(number(&r["prompt_tokens"]))])
     } else if let Some(r) = reqs.first().filter(|r| number(&r["prompt_tokens"]) > 0.) {
-        format!("Last prompt, {} tokens", grouped(number(&r["prompt_tokens"])))
+        tf("Last prompt, {0} tokens", &[&grouped(number(&r["prompt_tokens"]))])
     } else {
         String::new()
     };
@@ -182,7 +188,7 @@ pub(super) fn summary(s: &State, width: f32, cx: &Cx) -> Div {
             controls = controls.child(action(
                 cx,
                 ("engine-view", on as usize),
-                label(word, 13., if map_only == on { INK } else { SOFT })
+                label(t(word), 13., if map_only == on { INK } else { SOFT })
                     .line_height(px(26.))
                     .px(px(9.))
                     .rounded(px(5.))
@@ -200,7 +206,7 @@ pub(super) fn summary(s: &State, width: f32, cx: &Cx) -> Div {
         controls = controls.child(action(
             cx,
             ("range", i),
-            label(format!("{min}m"), 13., if range == min { INK } else { SOFT })
+            label(tf("{0}m", &[&min]), 13., if range == min { INK } else { SOFT })
                 .line_height(px(26.))
                 .px(px(9.))
                 .rounded(px(5.))
@@ -211,11 +217,11 @@ pub(super) fn summary(s: &State, width: f32, cx: &Cx) -> Div {
             },
         ));
     }
-    let (symbol, title) = if s.history.paused() { ("play", "Resume graph") } else { ("pause", "Pause graph") };
+    let (symbol, title) = if s.history.paused() { ("play", t("Resume graph")) } else { ("pause", t("Pause graph")) };
     controls = controls.child(icon_button(cx, "pause-graph", symbol, title, |s| s.history.toggle()).size(px(26.)));
-    let stats = [speed("Writing", writing, dec), speed("Reading", reading, pre), third];
+    let stats = [speed(t("Writing"), writing, dec), speed(t("Reading"), reading, pre), third];
     let unit = stats[index].unit;
-    let name = format!("{}, {unit}", stats[index].title);
+    let name = tf("{0}, {1}", &[&stats[index].title, &unit]);
     let metrics = row()
         .flex_none()
         .gap(px(gap))
@@ -282,35 +288,35 @@ fn busy(slot: &V) -> bool {
 pub(super) fn activity(s: &State, width: f32, compact: bool, cx: &Cx) -> Div {
     let slots = list(&s.frame["slots"]);
     let active = slots.iter().filter(|v| busy(v)).count();
-    let title = row().justify_between().child(pages::section_title(if compact { "Activity" } else { "Slots" }));
+    let title = row().justify_between().child(pages::section_title(if compact { t("Activity") } else { t("Slots") }));
     let mut body = rows().child(if compact {
         title.child(pages::tab_link(
             cx,
             "view-requests",
-            format!("{active} of {} slots busy", slots.len()),
+            tf("{0} of {1} slots busy", &[&active, &slots.len()]),
             ServerTab::Requests,
         ))
     } else {
-        title.child(label(format!("{active} of {} busy", slots.len()), 13., SOFT))
+        title.child(label(tf("{0} of {1} busy", &[&active, &slots.len()]), 13., SOFT))
     });
     if compact && active == 0 {
-        body = body.child(settings_view::empty("No active requests."))
+        body = body.child(settings_view::empty(t("No active requests.")))
     }
     for (i, slot) in
         slots.iter().enumerate().filter(|(_, v)| !compact || busy(v)).take(if compact { 1 } else { usize::MAX })
     {
-        let id = format!("Slot {}", slot["id"].as_u64().unwrap_or(i as u64) + 1);
+        let id = tf("Slot {0}", &[&(slot["id"].as_u64().unwrap_or(i as u64) + 1)]);
         let name = if busy(slot) && s.chat.streaming && !s.chat.title.is_empty() {
             s.chat.title.clone()
         } else if busy(slot) {
-            if compact { id.clone() } else { "Processing".into() }
+            if compact { id.clone() } else { t("Processing").into() }
         } else {
-            "Available".into()
+            t("Available").into()
         };
         let speed = number(&slot["tok_s"]);
-        let state = if slot["state"] == "prefill" { "Reading" } else { "Writing" };
+        let state = if slot["state"] == "prefill" { t("Reading") } else { t("Writing") };
         let status = row().gap(px(5.)).child(label(state, 13., GREEN)).child(label(
-            format!("· {} tokens", short(number(&slot["ctx_used"]))),
+            tf("· {0} tokens", &[&short(number(&slot["ctx_used"]))]),
             13.,
             SOFT,
         ));
@@ -341,12 +347,11 @@ pub(super) fn activity(s: &State, width: f32, compact: bool, cx: &Cx) -> Div {
     }
     if !compact {
         body = body.child(
-            row().mt(px(30.)).justify_between().child(pages::section_title("Recent requests")).child(pages::selection(
-                s,
-                cx,
-                "request-filter",
-                &["All", "Chat", "Completion"],
-            )),
+            row()
+                .mt(px(30.))
+                .justify_between()
+                .child(pages::section_title(t("Recent requests")))
+                .child(pages::selection(s, cx, "request-filter", &["All", "Chat", "Completion"])),
         );
     }
     let filter = text(s.data("request-filter"));
@@ -357,10 +362,17 @@ pub(super) fn activity(s: &State, width: f32, compact: bool, cx: &Cx) -> Div {
         .take(if compact { 3 } else { usize::MAX })
         .collect::<Vec<_>>();
     if records.is_empty() {
-        return body.child(settings_view::empty("No matching requests yet.").measure("engine-no-requests", cx));
+        return body.child(settings_view::empty(t("No matching requests yet.")).measure("engine-no-requests", cx));
     }
-    let headings =
-        [if compact { "Recent" } else { "Time" }, "Request", "Input", "Output", "tok/s", "Cached", "Drafts kept"];
+    let headings = [
+        if compact { t("Recent") } else { t("Time") },
+        t("Request"),
+        t("Input"),
+        t("Output"),
+        "tok/s",
+        t("Cached"),
+        t("Drafts kept"),
+    ];
     let render = |record: [String; 7], header: bool| {
         let mut line = row()
             .gap(px(6.))
@@ -375,8 +387,14 @@ pub(super) fn activity(s: &State, width: f32, compact: bool, cx: &Cx) -> Div {
             {
                 continue;
             }
-            let value =
-                if header || i <= 1 { word } else { word.split_once(' ').map_or(word.clone(), |p| p.0.to_owned()) };
+            // the kind of request is kept in English for the filter and translated here
+            let value = if header || i == 0 {
+                word
+            } else if i == 1 {
+                tm(&word).into_owned()
+            } else {
+                word.split_once(' ').map_or(word.clone(), |p| p.0.to_owned())
+            };
             line = line.child(
                 label(value, if compact || header { 13. } else { 14. }, if header || i == 0 { SOFT } else { INK })
                     .flex_1()
@@ -415,32 +433,37 @@ pub(crate) fn request_info(s: &State) -> (String, Div) {
     {
         let value = text(&record[i]);
         body = body
-            .child(detail(key, if i == 0 || i == 4 { value } else { value.split_once(' ').map_or(value, |p| p.0) }));
+            .child(detail(t(key), if i == 0 || i == 4 { value } else { value.split_once(' ').map_or(value, |p| p.0) }));
     }
-    (format!("{} request", text(&record[1])), body)
+    let title = match text(&record[1]) {
+        "Chat" => t("Chat request").into(),
+        "Completion" => t("Completion request").into(),
+        other => format!("{other} request"),
+    };
+    (title, body)
 }
 pub(crate) fn slot_info(s: &State) -> (String, Div) {
     let id = s.data("slot-index").as_u64().unwrap_or(0);
-    let name = format!("Slot {}", id + 1);
+    let name = tf("Slot {0}", &[&(id + 1)]);
     let Some((_, v)) =
         list(&s.frame["slots"]).iter().enumerate().find(|(i, v)| v["id"].as_u64().unwrap_or(*i as u64) == id)
     else {
-        return (name, settings_view::empty("Slot unavailable."));
+        return (name, settings_view::empty(t("Slot unavailable.")));
     };
     let state = if !busy(v) {
-        "Idle"
+        t("Idle")
     } else if v["state"] == "prefill" {
-        "Reading"
+        t("Reading")
     } else {
-        "Writing"
+        t("Writing")
     };
-    let mut body = rows().child(detail("State", state));
+    let mut body = rows().child(detail(t("State"), state));
     if busy(v) {
         body = body
-            .child(detail("Context", &format!("{} tokens", grouped(number(&v["ctx_used"])))))
-            .when_some(v["tok_s"].as_f64(), |d, n| d.child(detail("Speed", &format!("{n:.1} tok/s"))));
+            .child(detail(t("Context"), &tf("{0} tokens", &[&grouped(number(&v["ctx_used"]))])))
+            .when_some(v["tok_s"].as_f64(), |d, n| d.child(detail(t("Speed"), &format!("{n:.1} tok/s"))));
     } else {
-        body = body.child(settings_view::empty("Available for the next request."))
+        body = body.child(settings_view::empty(t("Available for the next request.")))
     }
     (name, body)
 }

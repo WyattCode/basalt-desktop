@@ -5,13 +5,16 @@ use super::{
     shell::*,
     *,
 };
-use basalt_desktop::highlight::Lexer;
+use basalt_desktop::{
+    highlight::Lexer,
+    i18n::{self, t, tf, tm},
+};
 
 /// The block a suggest_config call changes, as its activity row names it: "Engine", "Server", or the entry's pack file.
 fn config_target(target: &str) -> String {
     match target {
-        "engine" => "Engine".into(),
-        "server" => "Server".into(),
+        "engine" => t("Engine").into(),
+        "server" => t("Server").into(),
         t => t.rsplit(['/', '\\']).next().unwrap_or_default().to_owned(),
     }
 }
@@ -22,6 +25,35 @@ pub(super) struct Step {
     pub(super) symbol: &'static str,
     pub(super) meta: String,
     pub(super) running: bool,
+}
+
+/// A step's note as the Agent writes it, in the reader's words. It stays English where it is compared.
+pub(super) fn shown_note(note: &str) -> String {
+    if let Some((count, what)) = note.split_once(' ')
+        && count.trim_end_matches('+').parse::<u64>().is_ok()
+    {
+        let counted = match what {
+            "line" => Some(tf("{0} line", &[&count])),
+            "lines" => Some(tf("{0} lines", &[&count])),
+            "match" => Some(tf("{0} match", &[&count])),
+            "matches" => Some(tf("{0} matches", &[&count])),
+            "entry" => Some(tf("{0} entry", &[&count])),
+            "entries" => Some(tf("{0} entries", &[&count])),
+            "step" => Some(tf("{0} step", &[&count])),
+            "steps" => Some(tf("{0} steps", &[&count])),
+            "passed" => Some(tf("{0} passed", &[&count])),
+            "failed" => Some(tf("{0} failed", &[&count])),
+            "running" => Some(tf("{0} running", &[&count])),
+            _ => None,
+        };
+        if let Some(counted) = counted {
+            return counted;
+        }
+    }
+    match note.strip_prefix("exit ") {
+        Some(code) if code.parse::<i64>().is_ok() => tf("exit {0}", &[&code]),
+        _ => tm(note).into_owned(),
+    }
 }
 
 pub(super) fn description(call: &V, result: &V, live: bool, salty: bool, folder: &str) -> Step {
@@ -59,35 +91,38 @@ pub(super) fn description(call: &V, result: &V, live: bool, salty: bool, folder:
             .collect::<Vec<_>>()
             .join(" · ");
     } else if name == "search" && !text(&args["path"]).is_empty() {
-        target.push_str(&format!(" in {}", text(&args["path"])));
+        target = tf("{0} in {1}", &[&target, &text(&args["path"])]);
     } else if name == "list" {
         target = target.trim_start_matches("./").trim_end_matches('/').to_owned();
         if target.is_empty() || target == "." {
-            target = if folder.is_empty() { "the folder" } else { folder }.into();
+            target = if folder.is_empty() { t("the folder") } else { folder }.into();
         }
     }
     let waits = result["pending"].is_object() && result["decided"].is_null()
         || result["ask"].is_object() && result["ask"]["answer"].is_null();
     let running = live && !waits && text(&result["content"]).is_empty();
+    let [done, doing, ask] = [done, doing, ask].map(|verb| tm(verb).into_owned());
     let (verb, meta) = if waits {
-        (ask.into(), "Waiting for you".into())
+        (ask, t("Waiting for you").into())
     } else if text(&result["content"]).starts_with("Error") {
         let why = text(&result["note"]);
-        (ask.into(), if why.is_empty() { "error" } else { why }.into())
+        (ask, if why.is_empty() { t("error").into() } else { shown_note(why) })
     } else if result["decided"] == "denied" {
-        (format!("Denied: {}", ask.to_lowercase()), String::new())
+        (tf("Denied: {0}", &[&ask.to_lowercase()]), String::new())
     } else if running {
         // a subagent that waits for the engine says so
-        (doing.into(), text(&result["retry"]["why"]).into())
+        (doing, tm(text(&result["retry"]["why"])).into_owned())
     } else if in_background(result) {
-        ("Runs".into(), text(&result["note"]).into())
+        (t("Runs").into(), shown_note(text(&result["note"])))
     } else if let Some(n) = result["edit"]["added"].as_u64() {
         let removed = result["edit"]["removed"].as_u64().unwrap_or_default();
-        (done.into(), if removed > 0 { format!("+{n} −{removed}") } else { format!("+{n}") })
+        (done, if removed > 0 { format!("+{n} −{removed}") } else { format!("+{n}") })
     } else {
         let note = text(&result["note"]);
-        let short = if result["compacted"] == true { "shortened" } else { "" };
-        (done.into(), [note, short].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "))
+        // what the user picked at a question is their own text
+        let note = if name == "ask" && note != "in your own words" { note.into() } else { shown_note(note) };
+        let short = if result["compacted"] == true { t("shortened") } else { "" };
+        (done, [note.as_str(), short].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "))
     };
     Step { verb, target, symbol, meta, running }
 }
@@ -132,7 +167,7 @@ pub(super) fn row_label(step: Step, salty: bool, open: bool, can: bool) -> Div {
     let pad = if salty { 8. } else { 10. };
     let size = if salty { 13. } else { 14. };
     let height = if salty { 28.15 } else { 33.7 };
-    let color = if step.meta == "error" { RED } else { 0x84878e };
+    let color = if step.meta == t("error") { RED } else { 0x84878e };
     row()
         .group("activity")
         .ml(px(-pad))
@@ -185,11 +220,11 @@ impl Desktop {
         let At { key, place } = at;
         let command = text(&t["command"]).split_whitespace().collect::<Vec<_>>().join(" ");
         let verb = match (command.is_empty(), text(&t["note"])) {
-            (false, _) => "Ended:",
-            (true, "copied") => "Commands run in the chat this was copied from",
-            _ => "Commands ended with Basalt",
+            (false, _) => i18n::t("Ended:"),
+            (true, "copied") => i18n::t("Commands run in the chat this was copied from"),
+            _ => i18n::t("Commands ended with Basalt"),
         };
-        let meta = if command.is_empty() { String::new() } else { text(&t["note"]).to_owned() };
+        let meta = if command.is_empty() { String::new() } else { shown_note(text(&t["note"])) };
         let open = self.s.data(&key) == true;
         let step = Step { verb: verb.into(), target: command, symbol: "run", meta, running: false };
         // the model's words for it start with whom they are not from, which the user knows
@@ -213,7 +248,8 @@ impl Desktop {
             .h(px(30.))
             .child(icon("file").size(px(14.)).text_color(rgb(0x6c6f76)))
             .child(
-                label("Open the whole output", 13., SOFT).group_hover("whole-output", |d| d.text_color(rgb(0xe9eaec))),
+                label(t("Open the whole output"), 13., SOFT)
+                    .group_hover("whole-output", |d| d.text_color(rgb(0xe9eaec))),
             );
         action(cx, SharedString::from(format!("whole-{name}")), face, move |s| s.open_output(&open))
             .debug_selector(|| "whole-output".into())
@@ -279,7 +315,7 @@ impl Desktop {
             let mut value = lines.by_ref().take(60).collect::<Vec<_>>().join("\n");
             let extra = lines.count();
             if extra > 0 {
-                value.push_str(&format!("\n... {extra} more lines"))
+                value.push_str(&format!("\n{}", tf("... {0} more lines", &[&extra])))
             }
             value
         };

@@ -1,4 +1,5 @@
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tf, tm};
 
 const RAISED: u32 = 0x1e1f23;
 /// The corner radius of `card()`. `overflow_hidden` clips to the rectangle, not the rounded corners, so a child
@@ -83,10 +84,16 @@ pub(super) fn tab_link(cx: &Cx, id: &'static str, word: impl Into<SharedString>,
 pub(super) fn selection(s: &State, cx: &Cx, key: &'static str, options: &[&str]) -> Div {
     use fields_view::{Choice, Select};
     let value = s.data(key).as_str().filter(|v| options.contains(v)).unwrap_or(options[0]);
-    let items = options.iter().map(|&v| Choice::new(v, v, "", v == value)).collect();
-    Select { key, id: key, display: value.into(), hint: String::new(), items }.field(s, cx, true, |s, k, v| {
-        s.cache.insert(k.into(), json!(v));
-    })
+    // an option is its stored value: only what is drawn is translated
+    let items = options.iter().map(|&v| Choice::new(v, tm(v), "", v == value)).collect();
+    Select { key, id: key, display: tm(value).into_owned(), hint: String::new(), items }.field(
+        s,
+        cx,
+        true,
+        |s, k, v| {
+            s.cache.insert(k.into(), json!(v));
+        },
+    )
 }
 fn tabs(s: &State, width: f32, cx: &Cx) -> Div {
     let narrow = width < 650.;
@@ -97,9 +104,9 @@ fn tabs(s: &State, width: f32, cx: &Cx) -> Div {
         .border_color(rgb(0x292a2d))
         .gap(px(if narrow { 13. } else { 25. }))
         .flex_wrap();
-    for &t in ServerTab::for_page(s.page) {
-        let on = t == s.tab();
-        let id = SharedString::from(format!("tab-{}", t.title()));
+    for &tab in ServerTab::for_page(s.page) {
+        let on = tab == s.tab();
+        let id = SharedString::from(format!("tab-{}", tab.title()));
         let face = row()
             .gap(px(6.))
             .pb(px(11.))
@@ -107,17 +114,17 @@ fn tabs(s: &State, width: f32, cx: &Cx) -> Div {
             .border_b_2()
             .border_color(if on { rgb(ACCENT) } else { rgb(0x0f1011) })
             .child(
-                label(t.title(), if narrow { 12.5 } else { 14. }, if on { FG } else { SOFT })
+                label(t(tab.title()), if narrow { 12.5 } else { 14. }, if on { FG } else { SOFT })
                     .font_family("BasaltMedium")
                     .whitespace_nowrap()
                     .hover(|d| d.text_color(rgb(0xffffff))),
             )
-            .when(t == ServerTab::Versions && s.switching(), |d| d.child(steps::pulsing_hexagon(0xd9a35a, 10., 11.)))
-            .when(t == ServerTab::Downloads && s.unfinished().0 > 0, |d| {
+            .when(tab == ServerTab::Versions && s.switching(), |d| d.child(steps::pulsing_hexagon(0xd9a35a, 10., 11.)))
+            .when(tab == ServerTab::Downloads && s.unfinished().0 > 0, |d| {
                 let (count, running) = s.unfinished();
                 d.child(label(count.to_string(), 12., if running { ACCENT } else { SOFT }))
             });
-        strip = strip.child(action(cx, id.clone(), face.measure(id, cx), move |s| s.open_tab(t)));
+        strip = strip.child(action(cx, id.clone(), face.measure(id, cx), move |s| s.open_tab(tab)));
     }
     strip = strip.child(div().flex_1());
     match s.page {
@@ -135,51 +142,46 @@ fn header(s: &State, width: f32, cx: &Cx) -> Div {
             .gap(px(7.))
             .child(icon("server").size(px(16.)).text_color(rgb(SOFT)))
             .child(label(s.name().to_owned(), 14., SOFT).truncate())
-            .when(s.page == Page::Engine, |d| d.child(label(" /  Engine", 14., SOFT))),
+            .when(s.page == Page::Engine, |d| d.child(label(format!(" /  {}", t("Engine")), 14., SOFT))),
         |s| s.open_tab(ServerTab::Connections),
     );
     let (title, detail, tools) = match s.page {
         Page::Engine => engine_view::header(s, width, cx),
         Page::Models => {
-            let mut meta =
-                row().gap(px(10.)).child(label(format!("{} installed", list(&s.models["local"]).len()), 13., SOFT));
+            let installed = tf("{0} installed", &[&list(&s.models["local"]).len()]);
+            let mut meta = row().gap(px(10.)).child(label(installed, 13., SOFT));
             if let Some(n) = settings_view::model_disk(s)["free_mib"].as_f64() {
                 meta = meta.child(label("·", 13., MUTED)).child(tab_link(
                     cx,
                     "models-disk",
-                    format!("{} free", panels::file_size(n * 1048576.)),
+                    tf("{0} free", &[&panels::file_size(n * 1048576.)]),
                     ServerTab::Storage,
                 ))
             }
             (
-                "Models".into(),
+                t("Models").into(),
                 meta,
-                row().child(action(cx, "add-file", tool("Add file", Some("plus")).measure("add-file", cx), |s| {
+                row().child(action(cx, "add-file", tool(t("Add file"), Some("plus")).measure("add-file", cx), |s| {
                     s.picker("server-pack")
                 })),
             )
         }
         _ => {
-            let count = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+            let (servers, devices) = (list(&s.machines).len(), list(s.data("/m/v1/devices")).len());
+            let servers = if servers == 1 { tf("{0} server", &[&servers]) } else { tf("{0} servers", &[&servers]) };
+            let devices =
+                if devices == 1 { tf("{0} paired device", &[&devices]) } else { tf("{0} paired devices", &[&devices]) };
             let color = if s.connected { GREEN } else { MUTED };
             let meta = row()
                 .gap(px(8.))
                 .child(steps::status_hexagon(color))
-                .child(label(if s.connected { "Connected" } else { "Disconnected" }, 13., color))
-                .child(label(
-                    format!(
-                        " · {} · {}",
-                        count(list(&s.machines).len(), "server"),
-                        count(list(s.data("/m/v1/devices")).len(), "paired device")
-                    ),
-                    13.,
-                    SOFT,
-                ));
+                .child(label(if s.connected { t("Connected") } else { t("Disconnected") }, 13., color))
+                .child(label(format!(" · {servers} · {devices}"), 13., SOFT));
             (
-                "Settings".into(),
+                t("Settings").into(),
                 meta,
                 row().when(s.tab() == ServerTab::Connections, |d| {
-                    d.child(action(cx, "settings-add", tool("Add server", Some("plus")), State::add_server))
+                    d.child(action(cx, "settings-add", tool(t("Add server"), Some("plus")), State::add_server))
                 }),
             )
         }
@@ -247,7 +249,7 @@ impl Desktop {
     pub(super) fn server_dialog(&self, mode: &str, cx: &Cx) -> Div {
         let s = &self.s;
         let details = match mode {
-            "system-info" => ("System".into(), engine_view::system(s)),
+            "system-info" => (t("System").into(), engine_view::system(s)),
             "request-info" => engine_view::request_info(s),
             "slot-info" => engine_view::slot_info(s),
             "engine-keep" | "remove-setting" => return self.preference_dialog(mode, cx),
@@ -255,24 +257,24 @@ impl Desktop {
             "cancel-pack" => {
                 let file = text(&s.data("cancel-pack")["file"]);
                 return DialogPrompt::new(
-                    "Cancel the download?",
-                    format!("The partial download of {file} will be deleted. Any installed copy stays in place."),
-                    "Cancel the download",
+                    t("Cancel the download?"),
+                    tf("The partial download of {0} will be deleted. Any installed copy stays in place.", &[&file]),
+                    t("Cancel the download"),
                     State::cancel_pack,
                 )
-                .cancel_label("Keep it")
+                .cancel_label(t("Keep it"))
                 .destructive()
                 .show(s, cx);
             }
             "rollback" => {
                 let prompt = DialogPrompt::new(
-                    "Roll back the config?",
-                    "This restores the selected save and keeps the current file in Earlier saves.",
-                    "Roll back",
+                    t("Roll back the config?"),
+                    t("This restores the selected save and keeps the current file in Earlier saves."),
+                    t("Roll back"),
                     State::rollback,
                 );
                 return if s.server["state"] == "running" {
-                    prompt.child(dialog_summary("Restart the engine to use the restored settings."))
+                    prompt.child(dialog_summary(t("Restart the engine to use the restored settings.")))
                 } else {
                     prompt
                 }

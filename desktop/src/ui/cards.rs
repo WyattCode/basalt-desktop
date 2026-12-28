@@ -1,5 +1,6 @@
 //! The cards docked above the message box, where the assistant waits for the user.
 use super::{shell::*, *};
+use basalt_desktop::i18n::{t, tf};
 
 impl Desktop {
     pub(super) fn approval(&self, pending: &[&V], salty: bool, cx: &Cx) -> Div {
@@ -12,13 +13,13 @@ impl Desktop {
         let edit = p["kind"] == "edit";
         let title = |v: &V| {
             if v["background"] == true {
-                "Wants to start a command in the background"
+                t("Wants to start a command in the background")
             } else if v["kind"] != "edit" {
-                "Wants to run a command"
+                t("Wants to run a command")
             } else if v["create"] == true {
-                "Wants to create a file"
+                t("Wants to create a file")
             } else {
-                "Wants to change a file"
+                t("Wants to change a file")
             }
         };
         let mut body = col()
@@ -31,9 +32,9 @@ impl Desktop {
                     .gap(px(8.))
                     .child(icon("hand"))
                     .child(label(title(p), 14., FG).font_family("BasaltSemibold"))
-                    .when(pending.len() > 1, |d| d.child(label(format!("1 of {}", pending.len()), 13., SOFT)))
+                    .when(pending.len() > 1, |d| d.child(label(tf("1 of {0}", &[&pending.len()]), 13., SOFT)))
                     .child(div().flex_1())
-                    .child(label("Waiting for you", 13., 0xd9a35a).debug_selector(|| "approval-waiting".into())),
+                    .child(label(t("Waiting for you"), 13., 0xd9a35a).debug_selector(|| "approval-waiting".into())),
             )
             .when(edit, |d| {
                 d.child(
@@ -56,26 +57,26 @@ impl Desktop {
                 },
             ));
         if a.sending {
-            body = body.child(label("Sending decision", 14., SOFT));
+            body = body.child(label(t("Sending decision"), 14., SOFT));
         } else {
             let actions = row()
                 .gap(px(6.))
                 .flex_wrap()
-                .child(button(cx, "Allow once", move |s| s.decide(salty, id.clone(), true, None)))
+                .child(button(cx, t("Allow once"), move |s| s.decide(salty, id.clone(), true, None)))
                 .when(!edit && !text(&p["prefix"]).is_empty(), |d| {
-                    d.child(button(cx, "Allow always", move |s| {
+                    d.child(button(cx, t("Allow always"), move |s| {
                         s.decide(salty, always.clone(), true, Some(s.field(prefix_key(salty)).to_owned()))
                     }))
                     .child(div().flex_1().min_w(px(110.)).child(self.field(prefix_key(salty))))
                 })
-                .when(!a.denying, |d| d.child(button(cx, "Deny", move |s| s.begin_denial(salty, &reject))));
+                .when(!a.denying, |d| d.child(button(cx, t("Deny"), move |s| s.begin_denial(salty, &reject))));
             let target = a.id.clone();
             body = body.child(actions).when(a.denying, |d| {
                 d.child(
                     row()
                         .gap(px(6.))
                         .child(self.field(reason_key(salty)))
-                        .child(button(cx, "Deny", move |s| s.decide(salty, target.clone(), false, None))),
+                        .child(button(cx, t("Deny"), move |s| s.decide(salty, target.clone(), false, None))),
                 )
             });
         }

@@ -1,5 +1,6 @@
 use super::shell::WARN;
 use super::*;
+use basalt_desktop::i18n::{t, tm};
 
 const HEX: [(f32, f32); 6] = [(5., 0.3), (9.5, 2.9), (9.5, 8.1), (5., 10.7), (0.5, 8.1), (0.5, 2.9)];
 
@@ -113,7 +114,7 @@ pub fn installing() -> Div {
         .bg(rgb(ACCENT))
         .opacity(0.55)
         .child(running(16.))
-        .child(label("Installing", 15., BG).font_weight(FontWeight::MEDIUM))
+        .child(label(t("Installing"), 15., BG).font_weight(FontWeight::MEDIUM))
 }
 pub fn checklist(steps: &[V]) -> Div {
     col().mt(px(4.)).gap(px(7.)).children(steps.iter().map(|step| {
@@ -138,7 +139,7 @@ pub fn checklist(steps: &[V]) -> Div {
             })
             .child(
                 label(
-                    text(&step["step"]).to_owned(),
+                    tm(text(&step["step"])).into_owned(),
                     15.,
                     if step["failed"] == true {
                         0xe0786c
@@ -151,7 +152,7 @@ pub fn checklist(steps: &[V]) -> Div {
                 .flex_none(),
             )
             .child(
-                label(text(&step["output"]).to_owned(), 13., if state == Mark::Warn { WARN } else { MUTED })
+                label(tm(text(&step["output"])).into_owned(), 13., if state == Mark::Warn { WARN } else { MUTED })
                     .font_family("Geist Mono")
                     .min_w_0()
                     .truncate(),

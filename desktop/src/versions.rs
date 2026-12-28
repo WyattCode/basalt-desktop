@@ -3,6 +3,7 @@
 //! shared pick (`packs::recommend`, the one the Manager's recommender and the first setup use) names the recommended
 //! one. The chosen version downloads, or, when it is on the machine, becomes the version the model's config entry
 //! loads.
+use crate::i18n::tf;
 use crate::state::*;
 use basalt_common::packs;
 use serde_json::{Value as V, json};
@@ -306,10 +307,9 @@ impl State {
             if (1..had).contains(&fits) {
                 change["max-context"] = json!(fits);
                 let words = |n: u64| crate::fit::context(n as f64);
-                notice = format!(
-                    "{name}: context lowered from {} to {}, the most this version fits here.",
-                    words(had),
-                    words(fits)
+                notice = tf(
+                    "{0}: context lowered from {1} to {2}, the most this version fits here.",
+                    &[&name, &words(had), &words(fits)],
                 );
             }
         }

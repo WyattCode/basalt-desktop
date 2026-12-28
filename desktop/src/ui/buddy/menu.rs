@@ -1,6 +1,7 @@
 //! His menu, and the switch that takes him off the text fields.
 use super::super::{pages, shell::*, sidebar::menu_row};
 use super::*;
+use basalt_desktop::i18n::t;
 
 const WIDTH: f32 = 200.;
 
@@ -17,18 +18,19 @@ impl Desktop {
         let shows = !self.s.buddy.hidden;
         let mut menu = col().gap(px(1.));
         if place == Place::Panel {
-            let row = entry("buddy-shows", "eye", "On the text fields", shows);
+            let row = entry("buddy-shows", "eye", t("On the text fields"), shows);
             menu = menu.child(action(cx, "buddy-shows", row, State::toggle_buddy));
         } else {
             if place == Place::Main {
-                menu = menu.child(action(cx, "buddy-ask", entry("buddy-ask", "hex", "Ask Salty", false), |s| {
+                menu = menu.child(action(cx, "buddy-ask", entry("buddy-ask", "hex", t("Ask Salty"), false), |s| {
                     s.modal = None;
                     s.show_panel(Panel::Salty);
                 }));
             }
-            let still = entry("buddy-still", "pause", "Stay put", self.s.buddy.still);
+            let still = entry("buddy-still", "pause", t("Stay put"), self.s.buddy.still);
             menu = menu.child(action(cx, "buddy-still", still, State::toggle_buddy_still));
-            menu = menu.child(action(cx, "buddy-hide", entry("buddy-hide", "x", "Hide", false), State::toggle_buddy));
+            menu =
+                menu.child(action(cx, "buddy-hide", entry("buddy-hide", "x", t("Hide"), false), State::toggle_buddy));
         }
         let left = (head.x - px(WIDTH / 2.)).min(window.viewport_size().width - px(WIDTH + 12.)).max(px(12.));
         let bottom = window.viewport_size().height - head.y + px(8.);
@@ -41,7 +43,7 @@ impl Desktop {
             "buddy-setting",
             pages::card_foot()
                 .measure("buddy-setting", cx)
-                .child(pages::line_text("Salty on the text fields", "Shows what a chat is doing"))
+                .child(pages::line_text(t("Salty on the text fields"), t("Shows what a chat is doing")))
                 .child(toggle_switch(!self.s.buddy.hidden, false)),
             State::toggle_buddy,
         )

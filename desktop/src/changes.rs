@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf};
 use crate::state::*;
 use serde_json::{Value as V, json};
 use std::collections::BTreeSet;
@@ -219,11 +220,11 @@ impl State {
     /// What the empty message box says.
     pub fn commit_hint(&self) -> String {
         if !self.project.changes.drafting {
-            "Commit message".into()
+            t("Commit message").into()
         } else if self.model().is_empty() {
-            "Writing a commit message. You can type your own.".into()
+            t("Writing a commit message. You can type your own.").into()
         } else {
-            format!("{} is writing a commit message. You can type your own.", self.model())
+            tf("{0} is writing a commit message. You can type your own.", &[&self.model()])
         }
     }
     pub fn git(&mut self, op: &str, body: V) {
@@ -274,14 +275,14 @@ impl State {
                         s.clear_project_item("viewer");
                     }
                     s.notice = match op.as_str() {
-                        "switch" if body["create"] == true => format!("Created {}", text(&body["branch"])),
-                        "switch" => format!("Switched to {}", text(&body["branch"])),
-                        "stash" => "Stashed every change".into(),
-                        "fetch" => "Fetched".into(),
-                        "pull" => "Pulled".into(),
-                        "push" => format!("Pushed {}", text(&s.data("git")["branch"])),
-                        "commit" => "Committed".into(),
-                        "undo" => "Commit undone".into(),
+                        "switch" if body["create"] == true => tf("Created {0}", &[&text(&body["branch"])]),
+                        "switch" => tf("Switched to {0}", &[&text(&body["branch"])]),
+                        "stash" => t("Stashed every change").into(),
+                        "fetch" => t("Fetched").into(),
+                        "pull" => t("Pulled").into(),
+                        "push" => tf("Pushed {0}", &[&text(&s.data("git")["branch"])]),
+                        "commit" => t("Committed").into(),
+                        "undo" => t("Commit undone").into(),
                         _ => String::new(),
                     };
                     s.project.changes.initialized = false;

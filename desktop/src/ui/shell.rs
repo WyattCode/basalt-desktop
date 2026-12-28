@@ -1,5 +1,6 @@
 use super::*;
 use Page::*;
+use basalt_desktop::{chat::shown_title, i18n::t};
 pub const SIDE: u32 = 0x141517;
 pub const CARD: u32 = 0x18191c;
 pub const HOVER: u32 = 0x26272c;
@@ -162,7 +163,7 @@ impl Desktop {
         let title = if s.page != Chat || s.chat.turns.is_empty() {
             String::new()
         } else if !s.chat.title.is_empty() {
-            s.chat.title.clone()
+            shown_title(&s.chat.title).into_owned()
         } else {
             s.chat
                 .turns
@@ -170,7 +171,7 @@ impl Desktop {
                 .find(|t| t["role"] == "user")
                 .and_then(|t| t["content"].as_str())
                 .filter(|t| !t.is_empty())
-                .unwrap_or("New chat")
+                .unwrap_or(t("New chat"))
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -221,13 +222,13 @@ impl Desktop {
                     ]
                     .into_iter()
                     .filter(|(p, _, _)| *p == Panel::Salty || s.page == Chat)
-                    .map(|(p, i, t)| {
+                    .map(|(p, i, name)| {
                         let count = if p == Panel::Changes { basalt_desktop::changes::count(s.data("git")) } else { 0 };
                         counted_panel_tool(
                             cx,
-                            t,
+                            name,
                             i,
-                            t,
+                            t(name),
                             s.panel == p || p == Panel::Salty && s.buddy.opening,
                             count,
                             move |ui, _| ui.s.show_panel(p),

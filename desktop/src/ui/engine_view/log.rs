@@ -1,4 +1,5 @@
 use super::*;
+use basalt_desktop::i18n::{t, tf};
 
 fn severity(text: &str) -> Option<u32> {
     if ["error", "failed", "traceback"].iter().any(|k| text.contains(k)) {
@@ -44,8 +45,8 @@ impl Log {
             .into_iter()
             .map(|(l, level)| {
                 let source = match text(&l["source"]) {
-                    "manager" => "Manager",
-                    "engine" => "Engine",
+                    "manager" => t("Manager"),
+                    "engine" => t("Engine"),
                     other => other,
                 };
                 let line = SharedString::from(text(&l["text"]).to_owned());
@@ -77,7 +78,7 @@ impl Desktop {
         let pause = action(
             cx,
             "log-pause",
-            pages::tool(if paused { "Resume" } else { "Pause" }, Some(if paused { "play" } else { "pause" }))
+            pages::tool(if paused { t("Resume") } else { t("Pause") }, Some(if paused { "play" } else { "pause" }))
                 .h(px(32.))
                 .px(px(9.)),
             move |s| {
@@ -88,7 +89,7 @@ impl Desktop {
                 }
             },
         );
-        let copy = pages::tool("Copy", Some("copy"))
+        let copy = pages::tool(t("Copy"), Some("copy"))
             .h(px(32.))
             .px(px(9.))
             .measure("log-copy", cx)
@@ -97,7 +98,7 @@ impl Desktop {
             .on_click(cx.listener(|ui, _, _, cx| {
                 let text = filtered(&ui.s).iter().map(|(v, _)| text(&v["text"])).collect::<Vec<_>>().join("\n");
                 if !text.is_empty() {
-                    ui.copy_text(text, "Copied.", cx);
+                    ui.copy_text(text, t("Copied."), cx);
                 }
             }));
         let toolbar = row()
@@ -118,7 +119,7 @@ impl Desktop {
             .font_family("Geist Mono")
             .measure("engine-log", cx)
             .when(count == 0, |d| {
-                d.child(settings_view::empty(if total == 0 { "No log lines yet." } else { "No matching lines." }))
+                d.child(settings_view::empty(if total == 0 { t("No log lines yet.") } else { t("No matching lines.") }))
             })
             .child({
                 let longest = entries.longest;
@@ -140,9 +141,9 @@ impl Desktop {
             .border_t_1()
             .border_color(rgb(0x26272a))
             .pt(px(14.))
-            .child(label(format!("{count} of {total} lines"), 13., SOFT))
+            .child(label(tf("{0} of {1} lines", &[&count, &total]), 13., SOFT))
             .child(
-                label("Jump to latest", 13., SOFT)
+                label(t("Jump to latest"), 13., SOFT)
                     .measure("log-tail", cx)
                     .hover(|d| d.text_color(rgb(FG)))
                     .id("log-tail")

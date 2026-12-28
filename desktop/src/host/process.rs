@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::{t, tf, tm};
 use futures_util::StreamExt;
 use std::path::Path;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -111,11 +112,11 @@ pub struct Agent {
 }
 impl Host {
     async fn agent(&self, method: &str, path: &str, body: &V) -> Result<reqwest::Response> {
-        ensure!(path.starts_with("/a/v1/"), "Invalid Agent route.");
-        ensure!(!self.removing(), "Basalt is being removed.");
+        ensure!(path.starts_with("/a/v1/"), t("Invalid Agent route."));
+        ensure!(!self.removing(), t("Basalt is being removed."));
         let request = {
             let mut slot = self.agent.lock().await;
-            ensure!(!self.removing(), "Basalt is closing.");
+            ensure!(!self.removing(), t("Basalt is closing."));
             if let Some(agent) = slot.as_mut()
                 && agent.child.try_wait()?.is_some()
             {
@@ -136,18 +137,19 @@ impl Host {
                 let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
                 let hello: V = tokio::time::timeout(Duration::from_secs(20), async {
                     loop {
-                        let line = lines.next_line().await?.context("Agent stopped before startup.")?;
+                        let line = lines.next_line().await?.context(t("Agent stopped before startup."))?;
                         if line.starts_with('{') {
                             return Ok::<V, anyhow::Error>(serde_json::from_str(&line)?);
                         }
                     }
                 })
                 .await
-                .context("Agent startup timed out.")??;
+                .context(t("Agent startup timed out."))??;
                 let file = text(&hello["token_file"]);
-                let token = tokio::fs::read_to_string(file).await.with_context(|| format!("Could not read {file}."))?;
+                let token =
+                    tokio::fs::read_to_string(file).await.with_context(|| tf("Could not read {0}.", &[&file]))?;
                 let token = token.trim().to_owned();
-                ensure!(!token.is_empty(), "The Agent did not supply a token.");
+                ensure!(!token.is_empty(), t("The Agent did not supply a token."));
                 *slot =
                     Some(Agent { child, port: port(&hello["agent_port"])?, token, client: transport::http().build()? });
             }
@@ -221,9 +223,9 @@ impl Host {
                 if let Some(status) = slot.as_mut().unwrap().try_wait()? {
                     *slot = None;
                     if let Some(why) = last_error(&log) {
-                        bail!("The local Manager stopped. {why}")
+                        bail!(tf("The local Manager stopped. {0}", &[&tm(&why)]))
                     }
-                    bail!("The local Manager stopped ({status}).")
+                    bail!(tf("The local Manager stopped ({0}).", &[&status]))
                 }
                 if running().await {
                     return Ok(bin);
@@ -231,7 +233,7 @@ impl Host {
                 sleep(Duration::from_millis(200)).await;
             }
             *slot = None;
-            bail!("The local Manager did not answer on port {port}.");
+            bail!(tf("The local Manager did not answer on port {0}.", &[&port]));
         }
         Ok(bin)
     }
@@ -287,7 +289,7 @@ impl Host {
                 let remote = Remote::new(ep.clone())?;
                 tokio::time::timeout(ENGINE_STOP, remote.call("POST", "/m/v1/shutdown", &V::Null))
                     .await
-                    .context("The local Manager did not stop its engine in time.")?
+                    .context(t("The local Manager did not stop its engine in time."))?
             };
             if let Err(e) = asked.await {
                 eprintln!("Could not stop the local Manager: {e:#}");
@@ -322,7 +324,7 @@ impl Host {
             .args(["pair", "--direct", "--name", &self.name])
             .output()
             .await?;
-        ensure!(output.status.success(), "Local pairing failed. {}", String::from_utf8_lossy(&output.stderr));
+        ensure!(output.status.success(), tf("Local pairing failed. {0}", &[&String::from_utf8_lossy(&output.stderr)]));
         let mut m = pair_reply(&output.stdout)?;
         m["host"] = json!("127.0.0.1");
         m["kind"] = json!("local");
@@ -330,12 +332,12 @@ impl Host {
         if let Err(e) = saved {
             // The keyring can still refuse a write after unlock. Revoke only the new device.
             let device = text(&m["device"]);
-            ensure!(!device.is_empty(), "{e} Could not identify the new pairing to remove it.");
+            ensure!(!device.is_empty(), tf("{0} Could not identify the new pairing to remove it.", &[&e]));
             let path = format!("/m/v1/devices/{device}");
             Remote::new(m)?
                 .call("DELETE", &path, &V::Null)
                 .await
-                .with_context(|| format!("{e} Could not undo the new pairing."))?;
+                .with_context(|| tf("{0} Could not undo the new pairing.", &[&e]))?;
             return Err(e);
         }
         saved
@@ -343,7 +345,7 @@ impl Host {
 }
 pub fn pair_reply(bytes: &[u8]) -> Result<V> {
     let reply: V = serde_json::from_str(std::str::from_utf8(bytes)?.trim().lines().last().unwrap_or_default())
-        .context("The Manager returned an invalid pairing reply.")?;
+        .context(t("The Manager returned an invalid pairing reply."))?;
     port(&reply["port"])?;
     Ok(
         json!({"name":reply["name"],"device":reply["device"],"port":reply["port"],"fingerprint":reply["fingerprint"],"token":reply["token"]}),

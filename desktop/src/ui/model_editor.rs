@@ -1,5 +1,8 @@
 use super::{fields_view::*, shell::*, *};
-use basalt_desktop::fit::context;
+use basalt_desktop::{
+    fit::context,
+    i18n::{t, tf, tm},
+};
 
 fn caption(name: &'static str) -> Div {
     word(name, 12.5, SOFT).mb(px(8.)).flex_none()
@@ -36,12 +39,12 @@ fn select(s: &State, cx: &Cx, key: &'static str, id: &'static str, title: &'stat
 }
 fn kv_hint(name: &str) -> &'static str {
     match name {
-        "fp16" => "Full precision",
-        "int8" => "Near-lossless",
-        "nvfp4" => "Smallest",
-        "k8v4" | "fp8" => "Compact",
-        "k8v5" => "Balanced",
-        "f32" => "Largest",
+        "fp16" => t("Full precision"),
+        "int8" => t("Near-lossless"),
+        "nvfp4" => t("Smallest"),
+        "k8v4" | "fp8" => t("Compact"),
+        "k8v5" => t("Balanced"),
+        "f32" => t("Largest"),
         _ => "",
     }
 }
@@ -59,20 +62,20 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
         }
         let mut items = vec![Choice::new(
             "",
-            "Default",
-            kv["default"].as_str().unwrap_or("Engine default"),
+            t("Default"),
+            kv["default"].as_str().unwrap_or(t("Engine default")),
             text(&e.draft["kv"]).is_empty(),
         )];
         for k in names {
-            let hint = if list(&kv["experimental"]).iter().any(|x| x == k) { "Experimental" } else { kv_hint(k) };
+            let hint = if list(&kv["experimental"]).iter().any(|x| x == k) { t("Experimental") } else { kv_hint(k) };
             items.push(Choice::new(k, k, hint, e.draft["kv"] == k));
         }
-        out = out.child(select(s, cx, "kv", "ms-kv", "KV cache", items));
+        out = out.child(select(s, cx, "kv", "ms-kv", t("KV cache"), items));
     }
     let vision = &e.draft["vision"];
     if list(&s.catalog(&e.id)["input"]).iter().any(|v| v == "image" || v == "video") || !vision.is_null() {
         let enabled = !vision.is_null() && vision != "off";
-        let hint = if enabled { "On" } else { "Off" };
+        let hint = if enabled { t("On") } else { t("Off") };
         out = out.child(action(
             cx,
             "ms-vision",
@@ -83,7 +86,7 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
                 .child(
                     row()
                         .gap(px(10.))
-                        .child(word("Vision", 15., FG).font_family("BasaltMedium"))
+                        .child(word(t("Vision"), 15., FG).font_family("BasaltMedium"))
                         .child(word(hint, 12.5, DIM)),
                 )
                 .child(toggle_switch(enabled, false)),
@@ -100,11 +103,13 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
                 .justify_between()
                 .py(px(2.))
                 .flex_none()
-                .child(row().gap(px(10.)).child(word("Preallocate", 15., FG).font_family("BasaltMedium")).child(word(
-                    if full { "Full context held" } else { "Grows as used" },
-                    12.5,
-                    DIM,
-                )))
+                .child(
+                    row().gap(px(10.)).child(word(t("Preallocate"), 15., FG).font_family("BasaltMedium")).child(word(
+                        if full { t("Full context held") } else { t("Grows as used") },
+                        12.5,
+                        DIM,
+                    )),
+                )
                 .child(toggle_switch(full, false)),
             move |s| s.choose_setting("kv-pool", if full { "" } else { "full" }),
         ));
@@ -130,29 +135,29 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
             })
             .collect();
         let display = if picked.len() == cards.len() && cards.len() > 2 {
-            format!("All {} cards", cards.len())
+            tf("All {0} cards", &[&cards.len()])
         } else if picked.len() > 2 {
-            format!("{} cards", picked.len())
+            tf("{0} cards", &[&picked.len()])
         } else {
             items.iter().filter(|c| c.picked).map(|c| c.label.as_str()).collect::<Vec<_>>().join(" + ")
         };
         out = out.child(control_field(
             s,
             cx,
-            "Cards",
+            t("Cards"),
             Select { key: "gpu", id: "ms-gpu", display, hint: gb(sum), items },
         ));
         if picked.len() > 1 {
             let dense = s.catalog(&e.id)["type"] == "dense"
                 || (s.catalog(&e.id)["type"].is_null() && e.plan["memory"]["experts"]["total"] == 0);
             let hint = if dense {
-                "Prompt help"
+                t("Prompt help")
             } else if s.catalog(&e.id)["type"] == "moe" || e.plan["memory"].is_object() {
-                "Expert overflow"
+                t("Expert overflow")
             } else {
-                "Peer card"
+                t("Peer card")
             };
-            let items = [("peer", "Peer", hint), ("split", "Split", "Layers divided")]
+            let items = [("peer", t("Peer"), hint), ("split", t("Split"), t("Layers divided"))]
                 .into_iter()
                 .map(|(k, name, hint)| {
                     let why = e.mode_problem(k, picked.len());
@@ -161,7 +166,7 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
                     choice
                 })
                 .collect();
-            out = out.child(select(s, cx, "gpu-mode", "ms-mode", "Card mode", items))
+            out = out.child(select(s, cx, "gpu-mode", "ms-mode", t("Card mode"), items))
         }
     }
     if e.ple {
@@ -171,8 +176,11 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
             cx,
             "ple-io",
             "ms-ple",
-            "N-gram table",
-            vec![Choice::new("", "From the SSD", "Default", !ram), Choice::new("ram", "In RAM", "Faster reads", ram)],
+            t("N-gram table"),
+            vec![
+                Choice::new("", t("From the SSD"), t("Default"), !ram),
+                Choice::new("ram", t("In RAM"), t("Faster reads"), ram),
+            ],
         ))
     }
     out
@@ -202,7 +210,7 @@ impl Desktop {
                     .pt(px(2.))
                     .gap(px(7.))
                     .child(steps::status_hexagon(if e.running { GREEN } else { 0x6c6f76 }))
-                    .child(word(if e.running { "Running" } else { "Stopped" }, 13., SOFT)),
+                    .child(word(if e.running { t("Running") } else { t("Stopped") }, 13., SOFT)),
             );
         let ctx = row()
             .w_full()
@@ -213,7 +221,7 @@ impl Desktop {
             .justify_between()
             .measure("ms-context", cx)
             .child(div().w(px(150.)).child(self.inputs["model-context"].clone()))
-            .when(max > 0, |d| d.child(word(format!("Max {}", context(max as f64)), 12.5, DIM)));
+            .when(max > 0, |d| d.child(word(tf("Max {0}", &[&context(max as f64)]), 12.5, DIM)));
         let gap = px(if window.viewport_size().height < px(740.) { 14. } else { 22. });
         let form = col()
             .w(px(350.))
@@ -221,19 +229,19 @@ impl Desktop {
             .pt(px(2.))
             .gap(gap)
             .measure("ms-form", cx)
-            .child(col().flex_none().child(caption("Context")).child(ctx).child(quick(s, max, cx)))
+            .child(col().flex_none().child(caption(t("Context"))).child(ctx).child(quick(s, max, cx)))
             .child(fields(s, gap, cx));
         let plan = self.settings_plan(cx);
         let body = div().flex().flex_row().w_full().gap(px(22.)).flex_none().child(form).child(plan);
         let body = col().id("ms-scroll").min_h_0().overflow_y_scroll().px(px(24.)).py(gap).child(body);
         let invalid = !e.valid;
-        let save = if e.running { "Save and restart" } else { "Save" };
+        let save = if e.running { t("Save and restart") } else { t("Save") };
         let footer = dialog_footer()
             .px(px(24.))
             .pb(px(24.))
-            .child(word(s.error.clone(), 12.5, RED).min_w_0().flex_1())
+            .child(word(tm(&s.error).into_owned(), 12.5, RED).min_w_0().flex_1())
             .child(self.dialog_action(cx, "ms-cancel", dialog_cancel(), false, State::close_model))
-            .when(invalid || e.saving, |d| d.child(dialog_disabled(if e.saving { "Saving…" } else { save })))
+            .when(invalid || e.saving, |d| d.child(dialog_disabled(if e.saving { t("Saving…") } else { save })))
             .when(!invalid && !e.saving, |d| {
                 d.child(self.dialog_action(cx, "ms-save", dialog_accept(save), true, State::save_model))
             });

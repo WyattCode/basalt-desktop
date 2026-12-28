@@ -1,6 +1,6 @@
 //! "Use this model": make a pack the model that runs. It is added to the config when it is not there, then the engine
 //! starts with it (or loads it, when the engine runs), and the app moves to a new chat with it.
-use crate::state::*;
+use crate::{i18n::t, state::*};
 use serde_json::{Value as V, json};
 
 const WANT: &str = "want-model";
@@ -71,7 +71,7 @@ impl State {
         }
         let source = text(&self.config["text"]).to_owned();
         if source.is_empty() {
-            self.error = "Could not read the current config. Open Settings to check it.".into();
+            self.error = t("Could not read the current config. Open Settings to check it.").into();
             return;
         }
         let draft = match self.new_pack_draft(&source, pack) {
@@ -82,7 +82,7 @@ impl State {
             }
         };
         let Some(added) = crate::entry::entry_of(&draft, &path) else {
-            self.error = "The pack could not be added.".into();
+            self.error = t("The pack could not be added.").into();
             return;
         };
         let name = text(&pack["name"]).to_owned();

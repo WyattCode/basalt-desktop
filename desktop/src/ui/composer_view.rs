@@ -1,6 +1,10 @@
 //! The message box: its field, its controls and menus, and what is docked above it.
 use super::{shell::*, *};
-use basalt_desktop::{asking::Mode, context_usage::Usage};
+use basalt_desktop::{
+    asking::Mode,
+    context_usage::Usage,
+    i18n::{t, tf},
+};
 
 /// Send, or Stop while a reply runs; with something to send during a reply, Stop stands before Send.
 fn composer_submit(cx: &Cx, salty: bool, ready: bool, streaming: bool) -> AnyElement {
@@ -51,20 +55,20 @@ fn effort_copy(id: &str) -> (String, &'static str) {
             let mut chars = words.chars();
             let name = match chars.next() {
                 Some(first) => first.to_uppercase().chain(chars).collect(),
-                None => "Custom".to_owned(),
+                None => t("Custom").to_owned(),
             };
-            return (name, "Uses the model’s own thinking level");
+            return (name, t("Uses the model’s own thinking level"));
         }
     };
-    (name.to_owned(), description)
+    (t(name).to_owned(), t(description))
 }
 
 /// A mode's icon, its name and what it means.
 fn mode_copy(mode: Mode) -> (&'static str, &'static str, &'static str) {
     match mode {
-        Mode::Ask => ("hand", "Ask for edits", "Edits and commands wait for your OK"),
-        Mode::Plan => ("plan", "Plan", "Plans first, changes no files"),
-        Mode::Auto => ("bolt", "Auto", "Edits and commands run, and git keeps every change"),
+        Mode::Ask => ("hand", t("Ask for edits"), t("Edits and commands wait for your OK")),
+        Mode::Plan => ("plan", t("Plan"), t("Plans first, changes no files")),
+        Mode::Auto => ("bolt", t("Auto"), t("Edits and commands run, and git keeps every change")),
     }
 }
 
@@ -160,7 +164,7 @@ impl Desktop {
                 let thinking = s.thinking();
                 let level = match &thinking {
                     Thinking::Hidden => None,
-                    Thinking::Switch { .. } => Some("Thinking".to_owned()),
+                    Thinking::Switch { .. } => Some(t("Thinking").to_owned()),
                     Thinking::Efforts { selected, .. } => Some(effort_copy(selected).0),
                 };
                 let project = (empty && !c.streaming && !c.folder.is_null()).then(|| text(&c.folder["name"]));
@@ -168,7 +172,7 @@ impl Desktop {
                 // every word, it keeps its name and the buttons at the left their icons.
                 let models = self.menu_models();
                 let model = (models.len() > 1).then(|| {
-                    models.iter().find(|m| m.id == s.chat_model()).map_or("Pick a model", |m| m.name.as_str())
+                    models.iter().find(|m| m.id == s.chat_model()).map_or(t("Pick a model"), |m| m.name.as_str())
                 });
                 let name = model.map_or(0., |name| text_width(cx, name, 13.));
                 let ring = if usage.is_some() { 69. } else { 0. };
@@ -220,13 +224,13 @@ impl Desktop {
                         .children(self.mention_list(cx))
                         .when(!c.streaming && usage.is_some_and(|u| u.nearly_full()), |d| {
                             d.child(label(
-                                "Little room left for a reply. Start a new chat or raise the model’s context.",
+                                t("Little room left for a reply. Start a new chat or raise the model’s context."),
                                 13.,
                                 0xd9a35a,
                             ))
                         })
                         .when(c.reading_files > 0, |d| {
-                            d.child(label(format!("Reading {} remaining…", c.reading_files), 13., SOFT))
+                            d.child(label(tf("Reading {0} remaining…", &[&c.reading_files]), 13., SOFT))
                         })
                         .when(!c.files.is_empty(), |d| d.child(attachments::draft(&c.files, false, cx)))
                         .child(
@@ -252,21 +256,22 @@ impl Desktop {
     /// Thinking on or off, for a model without levels. Both faces are as wide, so nothing beside it moves.
     fn thinking_toggle(&self, on: bool, brief: bool, cx: &Cx) -> Stateful<Div> {
         let (symbol, ink, next, tip) = if on {
-            ("bulb", SOFT, "off", "Turn thinking off")
+            ("bulb", SOFT, "off", t("Turn thinking off"))
         } else {
-            ("bulb-off", 0x84878e, "on", "Turn thinking on")
+            ("bulb-off", 0x84878e, "on", t("Turn thinking on"))
         };
         let keyboard = self.sidebar_keys.keyboard;
-        let button = action(cx, "think", composer_button(symbol, if brief { "" } else { "Thinking" }, ink), move |s| {
-            s.choose_composer("think", next);
-            if keyboard {
-                // the button keeps the focus, to be pressed again
-                s.focus = None;
-            }
-        });
+        let button =
+            action(cx, "think", composer_button(symbol, if brief { "" } else { t("Thinking") }, ink), move |s| {
+                s.choose_composer("think", next);
+                if keyboard {
+                    // the button keeps the focus, to be pressed again
+                    s.focus = None;
+                }
+            });
         sidebar::tab_stop(button, keyboard)
             .role(accesskit::Role::Button)
-            .aria_label("Thinking")
+            .aria_label(t("Thinking"))
             .aria_toggled(on.into())
             .debug_selector(|| "thinking-toggle".into())
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into())
@@ -275,8 +280,8 @@ impl Desktop {
     fn composer_menu(&self, mode: &'static str, trigger: Div, tip: Option<String>, cx: &Cx) -> Div {
         let open = self.s.modal.as_deref() == Some(mode);
         let tip = match (mode, tip) {
-            ("mode", Some(tip)) => Some(format!("{tip}. Shift+Tab switches the mode")),
-            ("mode", None) => Some("Shift+Tab switches the mode".to_owned()),
+            ("mode", Some(tip)) => Some(tf("{0}. Shift+Tab switches the mode", &[&tip])),
+            ("mode", None) => Some(t("Shift+Tab switches the mode").to_owned()),
             (_, tip) => tip,
         };
         let trigger =
@@ -317,13 +322,13 @@ impl Desktop {
                 .child(action(
                     cx,
                     "attach",
-                    plus_row(cx, "attach", icon("clip"), text("attach", "Attach files")),
+                    plus_row(cx, "attach", icon("clip"), text("attach", t("Attach files"))),
                     |s| s.picker("attach"),
                 ))
                 .child(action(
                     cx,
                     "agent-settings",
-                    plus_row(cx, "agent-settings", icon("sliders"), text("agent-settings", "Agent settings")),
+                    plus_row(cx, "agent-settings", icon("sliders"), text("agent-settings", t("Agent settings"))),
                     State::agent_settings,
                 ));
         }
@@ -338,7 +343,7 @@ impl Desktop {
                 let choice = id.to_owned();
                 let (mut name, description) = effort_copy(id);
                 if id == default {
-                    name.push_str(" (default)");
+                    name.push_str(t(" (default)"));
                 }
                 let face = overlays::menu_option("bulb", name, description, id == selected);
                 action(cx, ("think-choice", i), face, move |s| s.choose_composer("think", &choice))
@@ -386,7 +391,7 @@ impl Desktop {
                     } else {
                         steps::status_hexagon(color).into_any_element()
                     })
-                    .tooltip(move |_, cx| cx.new(|_| Tip(m.status.into())).into())
+                    .tooltip(move |_, cx| cx.new(|_| Tip(t(m.status).into())).into())
                     .measure(format!("{key}-state"), cx);
                 let id = m.id;
                 let face = plus_row(cx, &key, mark, name).child(hex);

@@ -7,6 +7,7 @@ mod caption;
 mod card_view;
 mod cards;
 mod changes_panel;
+mod closing;
 mod code;
 mod composer_view;
 mod config_view;
@@ -18,6 +19,7 @@ mod file_image;
 mod fit_view;
 #[cfg(any(test, debug_assertions))]
 mod frames;
+mod general_view;
 mod input;
 mod jobs_view;
 mod kept;
@@ -46,15 +48,18 @@ mod step_row;
 mod steps;
 mod streaming;
 mod transcript;
+mod tray;
 mod uninstall_view;
 mod welcome;
 mod wrapped;
 mod writing_view;
 use basalt_desktop::{
+    i18n::{t, tf},
     onboarding::{ASK, CODES},
     picker::PickerRow,
     state::{list, *},
 };
+use closing::{Closing, may_close};
 use dialog::*;
 use gpui::{prelude::*, *};
 use input::{Input, InputEvent};
@@ -112,20 +117,7 @@ pub(crate) struct Desktop {
     art: Arc<RenderImage>,
     logo: Arc<RenderImage>,
     inputs: HashMap<&'static str, Entity<Input>>,
-}
-/// Whoever closes the window asks this first: commands in the background end with the app.
-struct Closing(WeakEntity<Desktop>);
-impl Global for Closing {}
-fn may_close(window: &mut Window, cx: &mut App) -> bool {
-    let Some(desktop) = cx.try_global::<Closing>().map(|c| c.0.clone()) else { return true };
-    let asked = desktop.update(cx, |ui, cx| {
-        let free = ui.s.may_quit();
-        if !free {
-            ui.sync(window, cx)
-        }
-        free
-    });
-    asked.unwrap_or(true)
+    local: closing::Local,
 }
 const FIELDS: &[(&str, &str)] = &[
     ("branch-name", "topic"),
@@ -167,16 +159,17 @@ impl Desktop {
     fn new(window: &mut Window, cx: &mut Cx) -> Self {
         let mut ui = Self::build(window, cx);
         let Some(profile) = basalt_desktop::host::profile() else {
-            ui.s.error = "Could not locate the desktop data folder.".into();
+            ui.s.error = t("Could not locate the desktop data folder.").into();
             return ui;
         };
         let host = match basalt_desktop::host::Session::start(profile.clone(), Box::new(basalt_desktop::host::System)) {
             Ok(h) => h,
             Err(e) => {
-                ui.s.error = format!("Could not start desktop services. {}", basalt_desktop::host::message(&e));
+                ui.s.error = tf("Could not start desktop services. {0}", &[&basalt_desktop::host::message(&e)]);
                 return ui;
             }
         };
+        ui.start_local(&profile, window, cx);
         cx.set_global(Closing(cx.weak_entity()));
         window.on_window_should_close(cx, may_close);
         let updates = host.updates.clone();
@@ -214,7 +207,7 @@ impl Desktop {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut inputs = HashMap::new();
-        for &(key, hint) in FIELDS {
+        for &(key, _) in FIELDS {
             let field = cx.new(|cx| {
                 let mut input = Input::new(cx);
                 input.set_multiline(matches!(
@@ -275,17 +268,6 @@ impl Desktop {
                 if key == "salty" {
                     input.set_font_size(14.);
                     input.set_row_limits(1, 4, 20.)
-                }
-                if key == "model-context" {
-                    input.placeholder(
-                        format!(
-                            "Default ({})",
-                            basalt_desktop::fit::context(basalt_desktop::fit::DEFAULT_CONTEXT as f64)
-                        ),
-                        cx,
-                    );
-                } else {
-                    input.placeholder(hint, cx);
                 }
                 input
             });
@@ -464,7 +446,7 @@ impl Desktop {
         let artwork = |format, bytes: &[u8]| {
             Image::from_bytes(format, bytes.to_vec()).to_image_data(cx.svg_renderer()).expect("embedded artwork")
         };
-        Self {
+        let ui = Self {
             #[cfg(target_os = "macos")]
             preview: Default::default(),
             source,
@@ -506,6 +488,23 @@ impl Desktop {
             stage: Default::default(),
             art: artwork(ImageFormat::Png, include_bytes!("../../assets/contours.png")),
             logo: artwork(ImageFormat::Png, include_bytes!("../../assets/brand/mark-128.png")),
+            local: Default::default(),
+        };
+        ui.set_placeholders(cx);
+        ui
+    }
+    /// The hint each empty field shows, in the current language.
+    fn set_placeholders(&self, cx: &mut Cx) {
+        for &(key, hint) in FIELDS {
+            let hint: SharedString = if key == "model-context" {
+                let size = basalt_desktop::fit::context(basalt_desktop::fit::DEFAULT_CONTEXT as f64);
+                tf("Default ({0})", &[&size]).into()
+            } else if hint.is_empty() {
+                "".into()
+            } else {
+                t(hint).into()
+            };
+            self.inputs[key].update(cx, |input, cx| input.placeholder(hint, cx));
         }
     }
     pub(crate) fn sync(&mut self, w: &mut Window, cx: &mut Cx) {
@@ -622,7 +621,7 @@ impl Desktop {
         if let Some(host) = &self.host {
             for packet in self.s.outbox.drain(..) {
                 if host.requests.try_send(packet).is_err() {
-                    self.s.error = "Desktop services stopped. Restart Basalt.".into();
+                    self.s.error = t("Desktop services stopped. Restart Basalt.").into();
                     break;
                 }
             }
@@ -630,6 +629,9 @@ impl Desktop {
     }
     fn back(&mut self) {
         use Page::*;
+        if std::mem::take(&mut self.local.asking) {
+            return;
+        }
         let s = &mut self.s;
         if s.modal.as_deref().is_some_and(|m| m.starts_with("bench-")) {
             s.close_benchmark();
@@ -757,6 +759,7 @@ impl Render for Desktop {
             .on_action(cx.listener(|ui, _: &input::Copy, _, cx| ui.copy_selected(false, cx)))
             .on_action(cx.listener(|ui, _: &select::CopyMarkdown, _, cx| ui.copy_selected(true, cx)))
             .child(body)
+            .when(self.local.asking, |d| d.child(self.close_question(cx)))
             .children(linux_edges(w));
         #[cfg(any(test, debug_assertions))]
         let root = frames::probe(started, root);
@@ -857,10 +860,7 @@ pub(crate) fn run(raises: Option<async_channel::Receiver<basalt_desktop::host::R
         if let Some(raises) = raises {
             cx.spawn_in(window, async move |_, cx| {
                 while let Ok(raise) = raises.recv().await {
-                    let shown = cx.update(|window, cx| {
-                        cx.activate(true);
-                        window.activate_window();
-                    });
+                    let shown = cx.update(closing::bring_forward);
                     if shown.is_err() {
                         return;
                     }
@@ -945,9 +945,10 @@ pub(crate) fn launch(
 /// What the person reads when Basalt cannot open its window, which is nearly always a session without a screen
 /// (SSH without a display, a service, a container). The cause follows in brackets.
 fn no_window(cause: &str) -> String {
-    format!(
+    tf(
         "Basalt needs a graphical desktop to open its window, and this session has none. Start it from the \
-         desktop of the computer, not from a remote shell or a service. ({cause})"
+         desktop of the computer, not from a remote shell or a service. ({0})",
+        &[&cause],
     )
 }
 struct Icons;

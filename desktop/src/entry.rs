@@ -1,5 +1,8 @@
 // Suggestions are data for the checked config editor. Displaying a reply never applies it.
-use crate::state::{ServerTab, State, text};
+use crate::{
+    i18n::{t, tf, tm},
+    state::{ServerTab, State, text},
+};
 use serde_json::{Value, json};
 
 #[cfg(debug_assertions)]
@@ -17,7 +20,7 @@ fn parse(source: &str) -> Result<Value, String> {
     }
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     if !v.is_object() {
-        return Err("The config file is not a JSON object.".into());
+        return Err(t("The config file is not a JSON object.").into());
     }
     Ok(v)
 }
@@ -27,7 +30,7 @@ pub fn config(source: &str) -> Result<Value, String> {
         cfg["models"] = json!([])
     }
     if !cfg["models"].is_array() {
-        return Err("The config needs a models array.".into());
+        return Err(t("The config needs a models array.").into());
     }
     Ok(cfg)
 }
@@ -56,7 +59,7 @@ pub fn apply_entry(source: &str, entry: &Value) -> Result<String, String> {
     let models = cfg["models"].as_array_mut().unwrap();
     let alias = text(&entry["alias"]);
     if alias.is_empty() {
-        return Err("The model entry needs an alias.".into());
+        return Err(t("The model entry needs an alias.").into());
     }
     let path = text(&entry["model"]);
     let mut aliases = models.iter().enumerate().filter_map(|(i, v)| (v["alias"] == alias).then_some(i));
@@ -65,15 +68,15 @@ pub fn apply_entry(source: &str, entry: &Value) -> Result<String, String> {
     let named = aliases.next();
     let file = paths.next();
     if aliases.next().is_some() || (named.is_none() && paths.next().is_some()) {
-        return Err("Several entries match this model. Edit the config to choose one.".into());
+        return Err(t("Several entries match this model. Edit the config to choose one.").into());
     }
     let i = match (named, file) {
         (Some(i), Some(_)) if models[i]["model"] != path => {
-            return Err(format!("The alias “{alias}” and the model file match different entries. Check the config."));
+            return Err(tf("The alias “{0}” and the model file match different entries. Check the config.", &[&alias]));
         }
         (Some(i), _) | (None, Some(i)) => i,
         (None, None) if path.is_empty() => {
-            return Err(format!("The config has no model “{alias}”, and the suggestion names no model file to add."));
+            return Err(tf("The config has no model “{0}”, and the suggestion names no model file to add.", &[&alias]));
         }
         (None, None) => {
             models.push(json!({}));
@@ -93,7 +96,8 @@ pub fn apply_entry(source: &str, entry: &Value) -> Result<String, String> {
 /// A suggest_config call applied to the config: only its target block is rewritten, the rest of the file stays as
 /// written.
 pub fn apply_edit(source: &str, edit: &Value) -> Result<String, String> {
-    Ok(basalt_common::entry_edit::apply(source, edit)?.text)
+    let applied = basalt_common::entry_edit::apply(source, edit).map_err(|e| tm(&e).into_owned())?;
+    Ok(applied.text)
 }
 pub fn short_alias(id: &str) -> String {
     let alias = id
@@ -122,7 +126,7 @@ pub(crate) fn pack_draft(source: &str, file: &Value) -> Result<String, String> {
     let mut cfg = config(source)?;
     let path = text(&file["path"]);
     if path.is_empty() {
-        return Err("Choose a model file.".into());
+        return Err(t("Choose a model file.").into());
     }
     let models = cfg["models"].as_array_mut().unwrap();
     if !models.iter().any(|v| v["model"] == path) {
@@ -169,7 +173,7 @@ pub(crate) fn remake_pack(file: &Value, added: &Value, name: &str) -> crate::ser
     let (path, name) = (text(&file["path"]).to_owned(), name.to_owned());
     std::rc::Rc::new(move |s: &State, source: &str| {
         if entry_of(source, &path).is_some() {
-            return Err(format!("{name} is already in the config."));
+            return Err(tf("{0} is already in the config.", &[&name]));
         }
         s.new_pack_draft(source, &file)
     })
@@ -261,7 +265,7 @@ impl State {
     /// it is once the plan is here: a PUT replaces the whole file, so a draft from before would undo changes made since.
     pub(crate) fn register_pack(&mut self, cfg: &Value, file: &Value) {
         let Some(source) = cfg["text"].as_str() else {
-            self.error = "Could not read the current config. Open Settings to check it.".into();
+            self.error = t("Could not read the current config. Open Settings to check it.").into();
             return;
         };
         let known = match config(source) {
@@ -294,12 +298,12 @@ impl State {
         let name = text(&file["name"]).to_owned();
         if entry_of(source, &path).is_some() {
             self.accept_config(cfg.clone());
-            self.notice = format!("{name} is already in the config.");
+            self.notice = tf("{0} is already in the config.", &[&name]);
             self.inventory();
             return;
         }
         let Some(added) = entry_of(&draft, &path) else {
-            self.error = "The pack could not be added.".into();
+            self.error = t("The pack could not be added.").into();
             return;
         };
         let context = crate::fit::context(crate::state::number(&added["max-context"]));
@@ -307,7 +311,7 @@ impl State {
         self.put_change(cfg["revision"].clone(), draft, make, move |s, draft, reply| {
             // the alias of the entry as written: another entry may have taken the one it was first given
             let alias = entry_of(&draft, &path).map(|e| text(&e["alias"]).to_owned()).unwrap_or_default();
-            s.notice = format!("Added {name} as {alias} with {context} context.");
+            s.notice = tf("Added {0} as {1} with {2} context.", &[&name, &alias, &context]);
             s.config_written(draft, reply);
             s.refresh_config();
             s.inventory();

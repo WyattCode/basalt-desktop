@@ -1,4 +1,5 @@
 use super::*;
+use basalt_desktop::i18n::{t, tf};
 use std::{cell::RefCell, rc::Rc};
 use wry::{
     Rect, WebView,
@@ -41,7 +42,7 @@ impl Desktop {
         let needs_load = slot.borrow().key.as_ref() != Some(&key);
         let body = needs_load.then(|| text(self.s.data("preview-html")).to_owned());
         if !active(&self.s) {
-            return label("Preparing preview…", 14., shell::SOFT).flex_1();
+            return label(t("Preparing preview…"), 14., shell::SOFT).flex_1();
         }
         div().flex_1().min_h_0().w_full().child(
             canvas(
@@ -65,7 +66,7 @@ impl Desktop {
                     if let Err(e) = result {
                         window.defer(app, move |w, app| {
                             let _ = weak.update(app, |ui, cx| {
-                                ui.s.error = format!("Unable to open the HTML preview. {e}");
+                                ui.s.error = tf("Unable to open the HTML preview. {0}", &[&e]);
                                 ui.s.cache.insert("view-source".into(), json!(true));
                                 ui.sync(w, cx);
                             });

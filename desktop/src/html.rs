@@ -1,4 +1,5 @@
 // Project resources are resolved before WebKit sees the document. The page has no file or network bridge.
+use crate::i18n::{t, tf, tm};
 use crate::state::*;
 use lol_html::{RewriteStrSettings, element, html_content::ContentType, rewrite_str};
 use regex::{Captures, Regex};
@@ -133,7 +134,7 @@ impl Assets {
         )
         .map_err(|e| e.to_string())?;
         if assets.borrow().over || output.len() > LIMIT {
-            return Err("The page has too many or too large assets to preview.".into());
+            return Err(t("The page has too many or too large assets to preview.").into());
         }
         Ok(output)
     }
@@ -169,12 +170,12 @@ impl State {
         }
     }
     fn preview_error(&mut self, e: String) {
-        self.error = format!("Could not prepare this preview. {e}");
+        self.error = tf("Could not prepare this preview. {0}", &[&tm(&e)]);
         self.cache.insert("view-source".into(), V::Bool(true));
     }
     fn next_resource(&mut self, mut assets: Assets) {
         if assets.over || assets.bytes > LIMIT {
-            self.preview_error("The project resources exceed the preview limit.".into());
+            self.preview_error(t("The project resources exceed the preview limit.").into());
             return;
         }
         let Some((kind, path)) = assets.pending.pop_first() else {
@@ -182,7 +183,7 @@ impl State {
                 Ok(output) => {
                     self.cache.insert("preview-html".into(), V::String(output));
                     if assets.missing > 0 {
-                        self.notice = format!("Some preview assets could not be read ({}).", assets.missing);
+                        self.notice = tf("Some preview assets could not be read ({0}).", &[&assets.missing]);
                     }
                 }
                 Err(e) => self.preview_error(e),

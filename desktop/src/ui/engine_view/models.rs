@@ -1,5 +1,6 @@
 use super::*;
 use basalt_desktop::entry::config;
+use basalt_desktop::i18n::{t, tf, tm};
 use std::sync::LazyLock;
 
 struct Model {
@@ -74,30 +75,32 @@ fn pack_name(s: &State, id: &str, file: &str) -> String {
 /// What the engine confirmation asks: its title, what happens, and the word on its button.
 pub(super) fn question(s: &State) -> (String, String, &'static str) {
     let request = s.data("engine-confirm");
-    let model = request["target"].as_str().unwrap_or("the model");
+    let model = request["target"].as_str().unwrap_or(t("the model"));
     match text(&request["op"]) {
         "sleep" => (
-            format!("Put {model} to sleep?"),
-            "This frees VRAM. The model wakes on the next request, which may take a little longer.".into(),
-            "Sleep",
+            tf("Put {0} to sleep?", &[&model]),
+            t("This frees VRAM. The model wakes on the next request, which may take a little longer.").into(),
+            t("Sleep"),
         ),
         "unload" => (
-            format!("Unload {model}?"),
-            "The engine stays running. This model will need to load again before it can respond.".into(),
-            "Unload",
+            tf("Unload {0}?", &[&model]),
+            t("The engine stays running. This model will need to load again before it can respond.").into(),
+            t("Unload"),
         ),
         "restart" => {
             let running = text(&request["model"]);
             let effect = if running.is_empty() {
-                "This interrupts active requests.".into()
+                t("This interrupts active requests.").into()
             } else {
-                format!("This unloads {} and interrupts active requests.", display_name(s, running, ""))
+                tf("This unloads {0} and interrupts active requests.", &[&display_name(s, running, "")])
             };
-            (format!("Restart the engine with {}?", text(&request["name"])), effect, "Restart")
+            (tf("Restart the engine with {0}?", &[&text(&request["name"])]), effect, t("Restart"))
         }
-        _ => {
-            ("Stop the engine?".into(), "This interrupts active requests and unloads all models.".into(), "Stop engine")
-        }
+        _ => (
+            t("Stop the engine?").into(),
+            t("This interrupts active requests and unloads all models.").into(),
+            t("Stop engine"),
+        ),
     }
 }
 
@@ -170,19 +173,20 @@ pub(super) fn overview(s: &State, power: Power, cx: &Cx) -> Div {
     let models = rows_for(s, power);
     let mut body = rows().measure("engine-status", cx);
     if power == Power::Failed {
-        let msg = s.server["error"].as_str().filter(|m| !m.is_empty()).unwrap_or("The engine stopped with an error.");
-        body = body.child(label(msg.to_owned(), 14., RED).mb(px(10.)));
+        let msg =
+            s.server["error"].as_str().filter(|m| !m.is_empty()).unwrap_or(t("The engine stopped with an error."));
+        body = body.child(label(tm(msg).into_owned(), 14., RED).mb(px(10.)));
     }
     if models.is_empty() {
         return body.child(match power {
             Power::Stopped | Power::Failed => {
-                line("No model configured", "Choose a model on the Models page to get started.")
+                line(t("No model configured"), t("Choose a model on the Models page to get started."))
             }
-            Power::Running => fact("No model loaded", SOFT),
+            Power::Running => fact(t("No model loaded"), SOFT),
             _ => fact(power.status().0, SOFT),
         });
     }
-    body.child(row().gap(px(9.)).child(pages::section_title("Models")).child(label(
+    body.child(row().gap(px(9.)).child(pages::section_title(t("Models"))).child(label(
         models.len().to_string(),
         12.,
         SOFT,
@@ -192,7 +196,7 @@ pub(super) fn overview(s: &State, power: Power, cx: &Cx) -> Div {
         info_row()
             .measure(format!("engine-model-{i}"), cx)
             .child(pages::line_name(m.name).min_w_0().flex_1())
-            .child(row().gap(px(7.)).child(steps::status_hexagon(color)).child(label(m.status, 13., color)))
+            .child(row().gap(px(7.)).child(steps::status_hexagon(color)).child(label(t(m.status), 13., color)))
     }))
 }
 
@@ -222,7 +226,7 @@ fn copy_name(cx: &Cx, index: usize, name: String, value: String) -> Stateful<Div
         .child(badge)
         .when(copied, |d| {
             d.child(
-                label("Copied", 12., GREEN)
+                label(t("Copied"), 12., GREEN)
                     .line_height(px(18.6))
                     .flex_none()
                     .measure(format!("engine-copied-{index}"), cx),
@@ -231,7 +235,7 @@ fn copy_name(cx: &Cx, index: usize, name: String, value: String) -> Stateful<Div
         .measure(format!("engine-copy-{index}"), cx)
         .id(("engine-copy", index))
         .cursor_pointer()
-        .tooltip(|_, cx| cx.new(|_| Tip("Copy the name the API uses".into())).into())
+        .tooltip(|_, cx| cx.new(|_| Tip(t("Copy the name the API uses").into())).into())
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
             let delay = cx.background_executor().timer(std::time::Duration::from_millis(1500));
@@ -266,9 +270,9 @@ fn operation(cx: &Cx, index: usize, id: &str, op: &'static str, title: &'static 
 /// Caption words for a running engine: how many models it holds.
 pub(super) fn models_caption(count: usize) -> String {
     match count {
-        0 => "No models".into(),
-        1 => "1 model".into(),
-        n => format!("{n} models"),
+        0 => t("No models").into(),
+        1 => t("1 model").into(),
+        n => tf("{0} models", &[&n]),
     }
 }
 
@@ -291,11 +295,11 @@ pub(super) fn loading(s: &State) -> bool {
 pub(super) fn controls(s: &State, cx: &Cx) -> Div {
     let open = s.modal.as_deref() == Some("engine-model-menu");
     if !open && !s.frame.is_object() {
-        return super::core::caption("Running");
+        return super::core::caption(t("Running"));
     }
     let count = list(&s.frame["models"]).iter().filter(|m| !text(&m["id"]).is_empty()).count();
     let count = if count == 0 && !s.model().is_empty() { 1 } else { count };
-    let word = if loading(s) { "Loading".to_owned() } else { models_caption(count) };
+    let word = if loading(s) { t("Loading").to_owned() } else { models_caption(count) };
     let trigger =
         row().gap(px(5.)).pt(px(3.)).h(px(17.)).child(super::core::caption_text(&word)).child(fields_view::chevron());
     let trigger = overlays::menu_trigger(cx, "engine-model-toggle", trigger, open, |s| {
@@ -312,7 +316,7 @@ pub(super) fn controls(s: &State, cx: &Cx) -> Div {
         .w_full()
         .max_h(px(300.))
         .on_scroll(|_, _, cx| cx.stop_propagation())
-        .when(models.is_empty(), |d| d.child(fact("No model loaded", SOFT).p(px(10.))))
+        .when(models.is_empty(), |d| d.child(fact(t("No model loaded"), SOFT).p(px(10.))))
         .children(models.into_iter().enumerate().map(|(i, m)| {
             let op = |key, title| operation(cx, i, &m.id, key, title);
             let value = if m.id.is_empty() { m.name.clone() } else { m.id.clone() };
@@ -330,15 +334,15 @@ pub(super) fn controls(s: &State, cx: &Cx) -> Div {
             ));
             let actions = row_actions(m.status);
             if actions.is_empty() {
-                let word = if m.status == "Loading" { "Loading…" } else { m.status };
+                let word = if m.status == "Loading" { t("Loading…") } else { t(m.status) };
                 return line.child(label(word, 13., color).mr(px(8.)));
             }
             actions.iter().fold(line, |line, key| {
                 let title = match *key {
-                    "sleep" => "Sleep",
-                    "wake" => "Wake",
-                    "unload" => "Unload",
-                    _ => "Load",
+                    "sleep" => t("Sleep"),
+                    "wake" => t("Wake"),
+                    "unload" => t("Unload"),
+                    _ => t("Load"),
                 };
                 line.child(op(key, title))
             })

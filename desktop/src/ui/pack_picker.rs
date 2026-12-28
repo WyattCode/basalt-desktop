@@ -2,7 +2,7 @@
 //! one button that downloads the selected version or makes it the model's. The approved design is
 //! ~/agent/brand/prototypes/proto-quantpicker.
 use super::{
-    model_list::{GPU_IN_USE, READS_SSD, SPILL, experts_line, fit_description},
+    model_list::{GPU_IN_USE, READS_SSD, SPILL, experts_line, fit_description, fits_across, version_words},
     panels::file_size,
     settings_view::model_disk,
     shell::*,
@@ -10,6 +10,7 @@ use super::{
 };
 use basalt_desktop::{
     fit::restart_warning,
+    i18n::{t, tf, tm},
     versions::{Action, Row, label as version_label},
 };
 
@@ -22,12 +23,12 @@ const CARD2: u32 = 0x1e1f23;
 fn fit_words(plan: &V) -> (String, u32, Option<String>) {
     let (word, title, color) = fit_description(plan);
     let word = match color {
-        GREEN if title.starts_with("Fits across ") => "Across GPUs".to_owned(),
-        GREEN => "Fits on GPU".to_owned(),
-        WARN if word == GPU_IN_USE => word,
-        WARN if restart_warning(plan).is_none() => "Experts in RAM".to_owned(),
-        SPILL => READS_SSD.to_owned(),
-        RED => "Too large".to_owned(),
+        GREEN if fits_across(plan, &title) => t("Across GPUs").to_owned(),
+        GREEN => t("Fits on GPU").to_owned(),
+        WARN if word == t(GPU_IN_USE) => word,
+        WARN if restart_warning(plan).is_none() => t("Experts in RAM").to_owned(),
+        SPILL => t(READS_SSD).to_owned(),
+        RED => t("Too large").to_owned(),
         _ => word,
     };
     (word, color, experts_line(plan))
@@ -47,13 +48,13 @@ fn machine_line(s: &State) -> String {
     let vram: f64 = gpus.iter().map(|g| number(&g["vram_mib"])).sum();
     let mut parts = vec![cards];
     if vram > 0. {
-        parts.push(format!("{} VRAM", gib(vram)));
+        parts.push(tf("{0} VRAM", &[&gib(vram)]));
     }
     if let Some(ram) = s.hardware["ram_total_mib"].as_f64() {
-        parts.push(format!("{} RAM", gib(ram)));
+        parts.push(tf("{0} RAM", &[&gib(ram)]));
     }
     if let Some(free) = free_bytes(s) {
-        parts.push(format!("{} free", file_size(free)));
+        parts.push(tf("{0} free", &[&file_size(free)]));
     }
     parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
 }
@@ -87,13 +88,13 @@ fn marks(r: &Row, recommended: bool) -> Vec<(&'static str, Face, u32)> {
 fn mark(i: usize, (word, face, color): (&'static str, Face, u32), cx: &Cx) -> AnyElement {
     let slot = row().flex_none().size(px(15.)).justify_center();
     let slot = match face {
-        Face::Word => return label(word, 12.5, color).into_any_element(),
+        Face::Word => return label(t(word), 12.5, color).into_any_element(),
         Face::Hexagon => slot.child(steps::status_hexagon(color)),
         Face::Icon(name) => slot.child(icon(name).size(px(15.)).text_color(rgb(color))),
     };
     slot.measure(format!("version-{i}-{word}"), cx)
         .id((word, i))
-        .tooltip(move |_, cx| cx.new(|_| Tip(word.into())).into())
+        .tooltip(move |_, cx| cx.new(|_| Tip(t(word).into())).into())
         .into_any_element()
 }
 
@@ -136,7 +137,7 @@ impl Desktop {
                             .child(label(machine_line(s), 13., SOFT).truncate()),
                     ),
             )
-            .child(icon_button(cx, "versions-close", "x", "Close", |s| s.close_versions()).mt(px(-4.)).mr(px(-6.)));
+            .child(icon_button(cx, "versions-close", "x", t("Close"), |s| s.close_versions()).mt(px(-4.)).mr(px(-6.)));
         let columns = row()
             .flex_none()
             .mt(px(18.))
@@ -144,9 +145,9 @@ impl Desktop {
             .px(px(12.))
             .gap(px(14.))
             .child(div().w(px(20.)).flex_none())
-            .child(label("Version", 12.5, DIM).flex_1())
-            .child(label("Fit", 12.5, DIM).w(px(216.)).flex_none())
-            .child(label("Size", 12.5, DIM).w(px(70.)).flex_none().text_right());
+            .child(label(t("Version"), 12.5, DIM).flex_1())
+            .child(label(t("Fit"), 12.5, DIM).w(px(216.)).flex_none())
+            .child(label(t("Size"), 12.5, DIM).w(px(70.)).flex_none().text_right());
         let first_open = rows.iter().position(|r| r.answer.is_none());
         let mut list = scroll("versions-list")
             .flex_initial()
@@ -157,7 +158,7 @@ impl Desktop {
             .measure("versions-list", cx);
         if s.versions.files.is_null() && s.error.is_empty() {
             list = list.child(row().gap(px(10.)).py(px(14.)).px(px(12.)).child(steps::small_spinner()).child(label(
-                "Reading the versions…",
+                t("Reading the versions…"),
                 14.,
                 SOFT,
             )));
@@ -183,9 +184,9 @@ impl Desktop {
                     row()
                         .gap(px(8.))
                         .child(steps::pulsing_hexagon(WARN, 10., 11.))
-                        .child(label("Measuring…", 13., SOFT).line_height(px(19.5))),
+                        .child(label(t("Measuring…"), 13., SOFT).line_height(px(19.5))),
                 ),
-                None => col().child(label("Queued", 13., DIM).line_height(px(19.5))),
+                None => col().child(label(t("Queued"), 13., DIM).line_height(px(19.5))),
             };
             let file = r.file.clone();
             let line = row()
@@ -210,7 +211,11 @@ impl Desktop {
                         .child(
                             row()
                                 .gap(px(12.))
-                                .child(label(title.clone(), 15., INK).font_family("BasaltMedium").line_height(px(22.)))
+                                .child(
+                                    label(version_words(&title), 15., INK)
+                                        .font_family("BasaltMedium")
+                                        .line_height(px(22.)),
+                                )
                                 .when(!marks.is_empty(), |d| {
                                     d.child(row().gap(px(9.)).children(marks.into_iter().map(|m| mark(i, m, cx))))
                                 }),
@@ -228,19 +233,21 @@ impl Desktop {
         let button = |symbol, title, enabled| button(symbol, title, enabled).measure("version-button", cx);
         let footer = match s.version_action(free) {
             Action::Download(n) => {
-                action(cx, "version-act", button(Some("down"), format!("Download {}", file_size(n)), true), move |s| {
+                action(cx, "version-act", button(Some("down"), tf("Download {0}", &[&file_size(n)]), true), move |s| {
                     s.act_on_version(free)
                 })
                 .into_any_element()
             }
-            Action::Use => action(cx, "version-act", button(Some("use"), "Use this version".into(), true), move |s| {
-                s.act_on_version(free)
-            })
-            .into_any_element(),
-            Action::InUse => button(None, "In use".into(), false).into_any_element(),
-            Action::Downloading => button(None, "Downloading".into(), false).into_any_element(),
-            Action::TooLarge => button(None, "Too large".into(), false).into_any_element(),
-            Action::NeedsFree(n) => button(None, format!("Needs {} free", file_size(n)), false).into_any_element(),
+            Action::Use => {
+                action(cx, "version-act", button(Some("use"), t("Use this version").into(), true), move |s| {
+                    s.act_on_version(free)
+                })
+                .into_any_element()
+            }
+            Action::InUse => button(None, t("In use").into(), false).into_any_element(),
+            Action::Downloading => button(None, t("Downloading").into(), false).into_any_element(),
+            Action::TooLarge => button(None, t("Too large").into(), false).into_any_element(),
+            Action::NeedsFree(n) => button(None, tf("Needs {0} free", &[&file_size(n)]), false).into_any_element(),
             Action::Wait => div().into_any_element(),
         };
         let card = dialog_frame(720.)
@@ -256,7 +263,7 @@ impl Desktop {
             .child(head)
             .child(columns)
             .child(list)
-            .when(!s.error.is_empty(), |d| d.child(label(s.error.clone(), 14., RED).mt(px(10.))))
+            .when(!s.error.is_empty(), |d| d.child(label(tm(&s.error).into_owned(), 14., RED).mt(px(10.))))
             .child(row().flex_none().justify_end().mt(px(16.)).child(footer));
         dialog_layer(card)
     }

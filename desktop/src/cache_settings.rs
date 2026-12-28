@@ -1,30 +1,34 @@
-use crate::{entry::config, state::*};
+use crate::{
+    entry::config,
+    i18n::{t, tf},
+    state::*,
+};
 use serde_json::{Value as V, json};
 pub const LIMITS: [(&str, &str); 2] =
     [("conversation-cache-mib", "RAM limit"), ("conversation-cache-disk-mib", "Disk limit")];
 
 fn limit(v: &V) -> String {
-    if let Some(n) = v.as_u64().filter(|n| *n > 0) { format!("{n} MiB") } else { "Off".into() }
+    if let Some(n) = v.as_u64().filter(|n| *n > 0) { format!("{n} MiB") } else { t("Off").into() }
 }
 pub fn summary(cfg: &V, key: &str) -> String {
     let mut notes = vec![limit(&cfg["engine"][key])];
     for m in list(&cfg["models"]).iter().filter(|m| !m[key].is_null()) {
         let name = m["alias"].as_str().unwrap_or_else(|| text(&m["model"]));
-        notes.push(format!("{name} uses {}", limit(&m[key])));
+        notes.push(tf("{0} uses {1}", &[&name, &limit(&m[key])]));
     }
     notes.join(" · ")
 }
 pub fn usage(frame: &V) -> String {
     let c = &frame["conversation"];
-    let Some(parked) = c["parked"].as_u64() else { return "Nothing parked yet".into() };
-    let mut facts = vec![format!("{} in RAM, {parked} parked", bytes(number(&c["bytes"])))];
-    for (key, label) in [("evictions", "evicted"), ("refused", "refused for lack of RAM")] {
+    let Some(parked) = c["parked"].as_u64() else { return t("Nothing parked yet").into() };
+    let mut facts = vec![tf("{0} in RAM, {1} parked", &[&bytes(number(&c["bytes"])), &parked])];
+    for (key, label) in [("evictions", "{0} evicted"), ("refused", "{0} refused for lack of RAM")] {
         if let Some(n) = c[key].as_u64().filter(|n| *n > 0) {
-            facts.push(format!("{n} {label}"))
+            facts.push(tf(label, &[&n]))
         }
     }
     if let Some(n) = c["disk_files"].as_u64() {
-        facts.push(format!("{} on disk for this model ({n} files)", bytes(number(&c["disk_bytes"]))))
+        facts.push(tf("{0} on disk for this model ({1} files)", &[&bytes(number(&c["disk_bytes"])), &n]))
     }
     facts.join(" · ")
 }
@@ -46,11 +50,11 @@ impl State {
         let source = if self.data("salty-config") == true {
             self.field("config")
         } else {
-            self.config["text"].as_str().ok_or("Wait for the config to load.")?
+            self.config["text"].as_str().ok_or(t("Wait for the config to load."))?
         };
         let cfg = config(source)?;
         if !cfg["engine"].is_null() && !cfg["engine"].is_object() {
-            return Err("The engine settings must be a JSON object.".into());
+            return Err(t("The engine settings must be a JSON object.").into());
         }
         Ok(cfg)
     }
@@ -78,15 +82,15 @@ impl State {
         }
         let key = text(self.data("cache-key"));
         let Ok(n @ 0..=10_000_000) = self.field("cache-limit").trim().parse::<u64>() else {
-            self.error = "Enter a whole number from 0 to 10,000,000 MiB.".into();
+            self.error = t("Enter a whole number from 0 to 10,000,000 MiB.").into();
             return;
         };
         let Ok(mut cfg) = self.cache_config() else {
-            self.error = "Check the config before editing the limit.".into();
+            self.error = t("Check the config before editing the limit.").into();
             return;
         };
         if cfg != *self.data("cache-base") {
-            self.error = "The config changed. Reopen the limit to use the current file.".into();
+            self.error = t("The config changed. Reopen the limit to use the current file.").into();
             return;
         }
         set_limit(&mut cfg, key, n);
@@ -116,7 +120,7 @@ impl State {
         }
         self.modal = None;
         if self.cache.remove("clear-target") != Some(self.clear_target()) || self.data("engine-busy") == true {
-            self.error = "The engine or cache changed. Check it again before clearing.".into();
+            self.error = t("The engine or cache changed. Check it again before clearing.").into();
             return;
         }
         self.cache.insert("engine-busy".into(), json!(true));
@@ -136,7 +140,7 @@ impl State {
         self.request("manager:request", json!(["POST", "/m/v1/storage/clear"]), move |s, r| {
             s.cache.remove("engine-busy");
             match r {
-                Ok(v) => s.notice = format!("Cleared {} of conversation files.", bytes(number(&v["freed_bytes"]))),
+                Ok(v) => s.notice = tf("Cleared {0} of conversation files.", &[&bytes(number(&v["freed_bytes"]))]),
                 Err(e) => s.error = e,
             }
             s.fetch("/m/v1/storage");

@@ -1,6 +1,9 @@
 //! Remove Basalt: one dialog with two switches (models, chats), its progress in the same card, then the result. The
 //! service host does the removal (host/uninstall.rs); this holds what the dialog shows and the words it uses.
-use crate::state::*;
+use crate::{
+    i18n::{Lang, lang, t, tf, tm},
+    state::*,
+};
 use serde_json::{Value as V, json};
 use std::path::Path;
 
@@ -46,7 +49,7 @@ fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => tf("{0} and {1}", &[&rest.join(if lang() == Lang::Zh { "、" } else { ", " }), last]),
     }
 }
 
@@ -68,14 +71,14 @@ pub fn boxes(machines: &V) -> Vec<String> {
 
 /// "this computer and box": where Basalt is removed from.
 pub fn places(machines: &V) -> String {
-    let mut all = vec!["this computer".to_owned()];
+    let mut all = vec![t("this computer").to_owned()];
     all.extend(boxes(machines));
     and_list(&all)
 }
 
 /// The dialog's one sentence.
 pub fn summary(machines: &V) -> String {
-    format!("Removes the engine, NVIDIA libraries, caches, the Manager and Basalt's app data, on {}.", places(machines))
+    tf("Removes the engine, NVIDIA libraries, caches, the Manager and Basalt's app data, on {0}.", &[&places(machines)])
 }
 
 /// The models Basalt downloaded, on every machine it reached.
@@ -88,8 +91,8 @@ pub fn models_note(plan: &V) -> String {
     let size = bytes(models_bytes(plan));
     match list(&plan["machines"]).iter().filter_map(|m| m["foreign"].as_u64()).sum::<u64>() {
         0 => size,
-        1 => format!("{size}, including 1 model Basalt did not download"),
-        n => format!("{size}, including {n} models Basalt did not download"),
+        1 => tf("{0}, including 1 model Basalt did not download", &[&size]),
+        n => tf("{0}, including {1} models Basalt did not download", &[&size, &n]),
     }
 }
 
@@ -110,9 +113,9 @@ pub fn frees(plan: &V, models: bool, chats: bool) -> f64 {
 /// "12.4 of 95.3 GB": both in the total's unit, one decimal for GB.
 pub fn progress_text(done: f64, total: f64) -> String {
     if total >= 1e9 {
-        format!("{:.1} of {:.1} GB", done / 1e9, total / 1e9)
+        tf("{0} of {1} GB", &[&format!("{:.1}", done / 1e9), &format!("{:.1}", total / 1e9)])
     } else {
-        format!("{:.0} of {:.0} MB", done / 1e6, total / 1e6)
+        tf("{0} of {1} MB", &[&format!("{:.0}", done / 1e6), &format!("{:.0}", total / 1e6)])
     }
 }
 
@@ -137,15 +140,19 @@ pub fn kept(plan: &V, models: bool, chats: bool) -> Vec<Kept> {
     for m in list(&plan["machines"]).iter().filter(|m| m["reachable"] == true) {
         for d in list(&m["model_dirs"]).iter().filter(|d| !models || d["others"] == true) {
             let path = text(&d["path"]);
-            paths.push(if remote(m) { format!("{path} on {}", text(&m["name"])) } else { path.to_owned() });
+            paths.push(if remote(m) { tf("{0} on {1}", &[&path, &text(&m["name"])]) } else { path.to_owned() });
         }
     }
     if !paths.is_empty() {
-        let title = if models { "Other models kept" } else { "Models kept" };
+        let title = if models { t("Other models kept") } else { t("Models kept") };
         rows.push(Kept { title, icon: "cube", paths });
     }
     if !chats && chats_bytes(plan) > 0. {
-        rows.push(Kept { title: "Chats kept", icon: "file", paths: vec![text(&plan["app"]["chats_dir"]).to_owned()] });
+        rows.push(Kept {
+            title: t("Chats kept"),
+            icon: "file",
+            paths: vec![text(&plan["app"]["chats_dir"]).to_owned()],
+        });
     }
     rows
 }
@@ -154,7 +161,7 @@ pub fn kept(plan: &V, models: bool, chats: bool) -> Vec<Kept> {
 pub fn done_title(result: &V) -> String {
     let problems = list(&result["problems"]);
     if problems.is_empty() {
-        return "Basalt is removed".into();
+        return t("Basalt is removed").into();
     }
     if problems.iter().all(|p| p["remote"] == true) {
         let mut names: Vec<String> = Vec::new();
@@ -164,21 +171,21 @@ pub fn done_title(result: &V) -> String {
                 names.push(name);
             }
         }
-        return format!("Removed, except on {}", and_list(&names));
+        return tf("Removed, except on {0}", &[&and_list(&names)]);
     }
     if problems.iter().all(|p| p["kind"] == "in_use") {
-        return "Removed, except files in use".into();
+        return t("Removed, except files in use").into();
     }
-    "Not fully removed".into()
+    t("Not fully removed").into()
 }
 
 fn part_words(part: &str) -> &'static str {
     match part {
-        "engine" => "engine files",
-        "caches" => "cache files",
-        "models" => "model files",
-        "chats" => "chats",
-        _ => "Basalt files",
+        "engine" => t("engine files"),
+        "caches" => t("cache files"),
+        "models" => t("model files"),
+        "chats" => t("chats"),
+        _ => t("Basalt files"),
     }
 }
 
@@ -213,26 +220,26 @@ pub fn problems(result: &V) -> Vec<Problem> {
     let away = names("unreachable");
     if !away.is_empty() {
         rows.push(Problem {
-            title: format!("{} did not answer", and_list(&away)),
-            detail: "Basalt is still installed there".into(),
+            title: tf("{0} did not answer", &[&and_list(&away)]),
+            detail: t("Basalt is still installed there").into(),
             commands: true,
         });
     }
-    let place = |p: &V| if p["remote"] == true { format!(" on {}", text(&p["name"])) } else { String::new() };
+    let place = |p: &V| if p["remote"] == true { tf(" on {0}", &[&text(&p["name"])]) } else { String::new() };
     if let Some(p) = problems.iter().find(|p| p["kind"] == "in_use") {
         rows.push(Problem {
-            title: format!("{} in use{}", capital(part_words(text(&p["part"]))), place(p)),
+            title: tf("{0} in use{1}", &[&capital(part_words(text(&p["part"]))), &place(p)]),
             detail: match p["program"].as_str() {
-                Some(program) => format!("{program} (process {}) has them open", p["pid"]),
-                None => "A program has them open".into(),
+                Some(program) => tf("{0} (process {1}) has them open", &[&program, &p["pid"]]),
+                None => t("A program has them open").into(),
             },
             commands: false,
         });
     }
     if let Some(p) = problems.iter().find(|p| p["kind"] == "failed") {
         rows.push(Problem {
-            title: format!("{} not removed{}", capital(part_words(text(&p["part"]))), place(p)),
-            detail: text(&p["error"]).to_owned(),
+            title: tf("{0} not removed{1}", &[&capital(part_words(text(&p["part"]))), &place(p)]),
+            detail: tm(text(&p["error"])).into_owned(),
             commands: false,
         });
     }
@@ -299,17 +306,17 @@ pub fn last_step(os: &str, exe: &Path) -> V {
     let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
     if os == "windows" && exe.parent().is_some_and(|dir| dir.ends_with("current") && dir.join("sq.version").is_file()) {
-        return json!({"title":"Uninstall Basalt from Settings → Apps → Installed apps","path":""});
+        return json!({"title":t("Uninstall Basalt from Settings → Apps → Installed apps"),"path":""});
     }
     if os == "macos"
         && let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))
     {
         let title = app.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let place = app.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-        let title = format!("Drag {title} from {} to the Trash", place.unwrap_or_default());
+        let title = tf("Drag {0} from {1} to the Trash", &[&title, &place.unwrap_or_default()]);
         return json!({"title": title, "path": ""});
     }
-    json!({"title": format!("Delete {name}"), "path": folder})
+    json!({"title": tf("Delete {0}", &[&name]), "path": folder})
 }
 
 impl State {

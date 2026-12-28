@@ -4,6 +4,7 @@ mod ui;
 
 fn main() {
     basalt_desktop::host::Updates::startup();
+    basalt_desktop::i18n::set(basalt_desktop::app_prefs::language());
     // One Basalt per data folder: a second start brings the open window forward and ends.
     let _instance;
     let raises = match basalt_desktop::host::profile().map(|dir| basalt_desktop::host::claim(&dir)) {

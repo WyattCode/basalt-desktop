@@ -1,6 +1,6 @@
 //! Commands that go on in the background of a chat: what the Agent says of them, what the user does with them, reading
 //! what they print, and the question before quitting ends them.
-use crate::state::*;
+use crate::{i18n::tf, state::*};
 use serde_json::{Value as V, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -36,7 +36,7 @@ pub fn clock(seconds: u64) -> String {
 pub fn ran(job: &V, now: u64) -> String {
     let ran = clock(now.saturating_sub(job["started"].as_u64().unwrap_or(now)) / 1000);
     match job["limit"].as_u64() {
-        Some(limit) => format!("{ran} of {}", clock(limit)),
+        Some(limit) => tf("{0} of {1}", &[&ran, &clock(limit)]),
         None => ran,
     }
 }
