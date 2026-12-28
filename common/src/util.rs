@@ -54,13 +54,18 @@ fn replace(path: &Path, bytes: &[u8], prepare: impl FnOnce(&Path) -> Result<(), 
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     prepare(tmp.path())?;
     tmp.write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    rename_over(tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Move a written temporary file over `path`, also one that is being read. A failure leaves `path` as it was and removes
+/// the temporary file.
+pub fn rename_over(tmp: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
     // Not `persist`: Windows' MoveFileExW does not replace a file that anyone has open, while std's rename replaces one
     // whose readers allow deleting it, as std's own do. `keep` closes the file and clears its temporary mark.
-    let tmp = tmp.into_temp_path().keep().map_err(|e| format!("{}: {e}", path.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
+    let tmp = tmp.into_temp_path().keep().map_err(|e| e.error)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
         // the failed write is what to report, whether or not its temporary file can be removed
         let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
     })
 }
 
