@@ -54,7 +54,14 @@ fn replace(path: &Path, bytes: &[u8], prepare: impl FnOnce(&Path) -> Result<(), 
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     prepare(tmp.path())?;
     tmp.write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    tmp.persist(path).map(|_| ()).map_err(|e| format!("{}: {e}", path.display()))
+    // Not `persist`: Windows' MoveFileExW does not replace a file that anyone has open, while std's rename replaces one
+    // whose readers allow deleting it, as std's own do. `keep` closes the file and clears its temporary mark.
+    let tmp = tmp.into_temp_path().keep().map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        // the failed write is what to report, whether or not its temporary file can be removed
+        let _ = std::fs::remove_file(&tmp);
+        format!("{}: {e}", path.display())
+    })
 }
 
 #[cfg(unix)]
@@ -93,6 +100,20 @@ fn atomic_writes_preserve_existing_temporary_files() {
 }
 
 #[test]
+fn a_file_being_read_is_still_replaced() {
+    use std::io::Read;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("chat.json");
+    write_atomic(&file, b"first").unwrap();
+    let mut reader = std::fs::File::open(&file).unwrap();
+    write_atomic(&file, b"second").unwrap();
+    let mut seen = String::new();
+    reader.read_to_string(&mut seen).unwrap();
+    assert_eq!(seen, "first");
+    assert_eq!(std::fs::read(&file).unwrap(), b"second");
+}
+
+#[test]
 fn a_secret_that_cannot_be_repaired_says_what_to_do() {
     use std::io::{Error, ErrorKind};
     let denied = || Error::from(ErrorKind::PermissionDenied);
@@ -118,7 +139,23 @@ fn a_private_file_is_only_this_users() {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::process::Command;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_TEMPORARY, FILE_SHARE_READ};
+
+    #[test]
+    fn a_file_held_against_replacing_fails_and_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("chat.json");
+        write_atomic(&file, b"first").unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().file_attributes() & FILE_ATTRIBUTE_TEMPORARY, 0);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&file).unwrap();
+        let why = write_atomic(&file, b"second").unwrap_err();
+        assert!(why.starts_with(&format!("{}: ", file.display())), "{why}");
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temporary file is left");
+    }
 
     /// The access list as PowerShell reads it back: whether it is cut off from the folder's, then a line per entry.
     fn list(path: &Path) -> String {
