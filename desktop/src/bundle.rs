@@ -50,7 +50,7 @@ impl Asset {
         tmp.write_all(self.bytes)?;
         tmp.as_file().sync_all()?;
         executable(tmp.path())?;
-        tmp.persist(&path)?;
+        basalt_common::util::rename_over(tmp, &path)?;
         #[cfg(target_os = "linux")]
         until_nobody_writes(&path)?;
         Ok(path)
@@ -101,6 +101,16 @@ mod tests {
             assert_eq!(fs::read(asset.extract(dir.path()).unwrap()).unwrap(), asset.bytes);
         }
         assert!(find("manager", "unknown").is_err());
+    }
+    #[test]
+    fn a_damaged_copy_being_read_is_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let asset = find("manager", "linux-x64").unwrap();
+        let path = asset.extract(dir.path()).unwrap();
+        fs::write(&path, b"corrupt").unwrap();
+        let _reader = fs::File::open(&path).unwrap();
+        asset.extract(dir.path()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), asset.bytes);
     }
     #[cfg(target_os = "linux")]
     #[test]

@@ -359,7 +359,7 @@ impl Store {
         let mut tmp = tempfile::NamedTempFile::new_in(self.file.parent().unwrap())?;
         serde_json::to_writer_pretty(&mut tmp, &doc)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(&self.file)?;
+        basalt_common::util::rename_over(tmp, &self.file)?;
         self.doc = doc;
         Ok(())
     }
@@ -607,6 +607,16 @@ mod tests {
         // a machine that is gone from the list changes nothing
         again.refused("missing");
         assert_eq!(list(&again.doc["machines"]).len(), 2);
+    }
+    #[test]
+    fn the_machine_list_is_saved_while_it_is_being_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::new(dir.path(), Box::new(std::sync::Arc::new(Tokens::default()))).unwrap();
+        let mut add = |fp: &str| s.add(json!({"token":"t","fingerprint":fp.repeat(64),"kind":"local"})).unwrap();
+        add("a");
+        let _reader = fs::File::open(dir.path().join("paired-machines.json")).unwrap();
+        add("b");
+        assert_eq!(list(&Store::new(dir.path(), Box::new(Unavailable)).unwrap().doc["machines"]).len(), 2);
     }
     #[test]
     fn locked_keychain_never_stores_plaintext() {

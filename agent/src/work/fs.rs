@@ -497,8 +497,7 @@ fn write_project_file(e: &Edit) -> std::io::Result<()> {
         let mode = e.path.metadata()?.permissions().mode() & 0o777;
         tmp.as_file().set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
-    tmp.persist(&e.path)?;
-    Ok(())
+    basalt_common::util::rename_over(tmp, &e.path)
 }
 
 #[cfg(test)]
@@ -691,6 +690,32 @@ mod tests {
         let token = d.path().join("token");
         basalt_common::util::write_private(&token, b"secret").unwrap();
         assert_eq!(mode(&token), 0o600);
+    }
+
+    #[test]
+    fn a_file_being_read_is_still_edited() {
+        let d = folder();
+        let path = d.path().join("src/charts/bench.ts");
+        let e = plan_edit(d.path(), "src/charts/bench.ts", Some("top"), "bottom").unwrap();
+        let _reader = std::fs::File::open(&path).unwrap();
+        apply_edit(&e).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), e.after);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_read_only_file_is_not_edited() {
+        let d = folder();
+        let path = d.path().join("src/charts/bench.ts");
+        let e = plan_edit(d.path(), "src/charts/bench.ts", Some("top"), "bottom").unwrap();
+        let writable = path.metadata().unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        assert!(apply_edit(&e).unwrap_err().starts_with("src/charts/bench.ts: "));
+        assert_eq!(Some(std::fs::read_to_string(&path).unwrap()), e.before);
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file is left");
+        std::fs::set_permissions(&path, writable).unwrap();
     }
 
     #[test]

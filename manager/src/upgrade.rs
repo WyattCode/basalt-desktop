@@ -137,8 +137,7 @@ fn copy(mut source: &fs::File, to: &Path) -> Result<(), String> {
         .set_permissions(source.metadata().map_err(|e| e.to_string())?.permissions())
         .map_err(|e| e.to_string())?;
     temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    temp.persist(to).map_err(|e| e.to_string())?;
-    Ok(())
+    basalt_common::util::rename_over(temp, to).map_err(|e| format!("{}: {e}", to.display()))
 }
 
 async fn replace_stopped(source: &fs::File, target: &Path) -> Result<(), String> {
@@ -250,6 +249,18 @@ mod tests {
         // A retry copies from the start again.
         copy(&file, &target).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_file_being_read_is_still_replaced() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("installed");
+        let new = d.path().join("staged");
+        fs::write(&old, b"old").unwrap();
+        fs::write(&new, b"new").unwrap();
+        let _reader = fs::File::open(&old).unwrap();
+        replace(&new, &old).unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"new");
     }
 
     #[test]
