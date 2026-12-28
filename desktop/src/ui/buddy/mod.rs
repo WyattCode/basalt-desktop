@@ -38,7 +38,7 @@ impl Root {
             ui.buddy = Some(buddy.clone());
             buddy.update(cx, |buddy, cx| {
                 buddy.unseen = !ui.s.buddy.met && !steps::reduce_motion();
-                buddy.observe(&ui.s, cx);
+                buddy.observe(&ui.s, ui.local.asking, cx);
             });
         });
         Self { desktop, buddy }
@@ -178,11 +178,11 @@ impl Buddy {
         self.place.is_some() && self.ledge.is_some() && self.trip.is_none() && !self.unseen && self.sink < TALL as f32
     }
 
-    /// The state changed.
-    pub fn observe(&mut self, s: &State, cx: &mut Context<Self>) {
+    /// The state changed. `asking`: the question of a close covers the window.
+    pub fn observe(&mut self, s: &State, asking: bool, cx: &mut Context<Self>) {
         self.mind.observe(s);
         self.stays = s.buddy.still;
-        self.covered = s.modal.as_deref().is_some_and(|m| !shell::is_menu(m));
+        self.covered = asking || s.modal.as_deref().is_some_and(|m| !shell::is_menu(m));
         let shown_again = std::mem::replace(&mut self.hidden, s.buddy.hidden) && !self.hidden;
         let (there, new) = (self.there(), s.buddy_place());
         let old = std::mem::replace(&mut self.place, new);

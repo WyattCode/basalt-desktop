@@ -209,6 +209,9 @@ impl Desktop {
             .measure("agent-dialog", cx)
             .when(!prompt && s.data("field-menu").is_null(), |v| {
                 v.on_mouse_down_out(cx.listener(|ui, _, w, cx| {
+                    if ui.local.asking {
+                        return;
+                    }
                     close(&mut ui.s);
                     ui.sync(w, cx)
                 }))

@@ -249,6 +249,9 @@ impl Desktop {
             .measure("ms-dialog", cx)
             .when(s.data("field-menu").is_null(), |d| {
                 d.on_mouse_down_out(cx.listener(|ui, _, w, cx| {
+                    if ui.local.asking {
+                        return;
+                    }
                     ui.s.close_model();
                     ui.sync(w, cx)
                 }))

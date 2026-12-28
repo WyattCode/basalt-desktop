@@ -152,6 +152,10 @@ impl Desktop {
     }
     /// A question that comes up takes the keyboard from an empty message box, and gives it back when it is answered.
     pub(super) fn sync_asking(&mut self, w: &mut Window, cx: &mut Cx) {
+        // a card that arrives under the question of a close takes the keys after it
+        if self.local.asking {
+            return;
+        }
         let arrived = std::mem::take(&mut self.s.chat.asking.arrived);
         let free = self.focus.is_focused(w) || self.inputs["message"].focus_handle(cx).is_focused(w);
         if arrived && free && self.s.page == Page::Chat && self.s.modal.is_none() && self.s.field("message").is_empty()

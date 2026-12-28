@@ -316,6 +316,9 @@ impl Desktop {
             .gap(px(12.))
             .occlude()
             .on_mouse_down_out(cx.listener(|ui, _, w, cx| {
+                if ui.local.asking {
+                    return;
+                }
                 ui.s.close_benchmark();
                 ui.sync(w, cx);
             }))

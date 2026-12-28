@@ -257,6 +257,9 @@ impl Desktop {
             .max_h(window.viewport_size().height * 0.94)
             .measure("versions-dialog", cx)
             .on_mouse_down_out(cx.listener(|ui, _, w, cx| {
+                if ui.local.asking {
+                    return;
+                }
                 ui.s.close_versions();
                 ui.sync(w, cx)
             }))

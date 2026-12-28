@@ -421,14 +421,20 @@ impl Desktop {
             .detach();
             if settings_view::is_number(key) {
                 cx.on_blur(&field.read(cx).focus_handle(cx), window, move |ui, w, cx| {
-                    ui.s.commit_setting(key);
-                    ui.sync(w, cx);
+                    // the close question takes the focus, and what is half typed is not to be saved
+                    if !ui.local.asking {
+                        ui.s.commit_setting(key);
+                        ui.sync(w, cx);
+                    }
                 })
                 .detach();
             }
             if key == "agent-rounds" {
                 cx.on_blur(&field.read(cx).focus_handle(cx), window, |ui, w, cx| {
-                    if ui.s.modal.as_deref() == Some("agent-edit") && ui.s.data("agent-key") != "system_prompt" {
+                    if !ui.local.asking
+                        && ui.s.modal.as_deref() == Some("agent-edit")
+                        && ui.s.data("agent-key") != "system_prompt"
+                    {
                         ui.s.save_agent_edit();
                         ui.sync(w, cx)
                     }
@@ -561,8 +567,10 @@ impl Desktop {
                 self.focus.focus(w, cx)
             }
         }
+        self.sync_close_focus(w, cx);
         self.sync_asking(w, cx);
-        if let Some(k) = self.s.focus.take()
+        if !self.local.asking
+            && let Some(k) = self.s.focus.take()
             && let Some(e) = self.inputs.get(k)
         {
             e.focus_handle(cx).focus(w, cx);
@@ -608,7 +616,7 @@ impl Desktop {
             }));
         }
         if let Some(buddy) = &self.buddy {
-            buddy.update(cx, |buddy, cx| buddy.observe(&self.s, cx));
+            buddy.update(cx, |buddy, cx| buddy.observe(&self.s, self.local.asking, cx));
         }
         if self.s.quit {
             cx.quit();
@@ -674,7 +682,7 @@ impl Desktop {
     /// The panel opens in a moment: what is typed until then goes to its field.
     fn type_ahead(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
         let m = e.keystroke.modifiers;
-        if !self.s.buddy.opening || m.control || m.platform || e.keystroke.key == "escape" {
+        if self.local.asking || !self.s.buddy.opening || m.control || m.platform || e.keystroke.key == "escape" {
             return;
         }
         cx.stop_propagation();
@@ -682,6 +690,9 @@ impl Desktop {
         self.sync(w, cx);
     }
     fn keyboard(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
+        if self.close_question_key(e, w, cx) {
+            return;
+        }
         if self.sidebar_key(e, w, cx) {
             cx.stop_propagation();
             self.sync(w, cx);
@@ -759,7 +770,7 @@ impl Render for Desktop {
             .on_action(cx.listener(|ui, _: &input::Copy, _, cx| ui.copy_selected(false, cx)))
             .on_action(cx.listener(|ui, _: &select::CopyMarkdown, _, cx| ui.copy_selected(true, cx)))
             .child(body)
-            .when(self.local.asking, |d| d.child(self.close_question(cx)))
+            .when(self.local.asking, |d| d.child(deferred(self.close_question(cx)).with_priority(1)))
             .children(linux_edges(w));
         #[cfg(any(test, debug_assertions))]
         let root = frames::probe(started, root);

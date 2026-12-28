@@ -131,6 +131,9 @@ pub fn popover(content: Div, cx: &Cx) -> Div {
         .occlude()
         .debug_selector(|| "popover".into())
         .on_mouse_down_out(cx.listener(|ui, _, w, cx| {
+            if ui.local.asking {
+                return;
+            }
             ui.s.modal = None;
             ui.s.menu = false;
             ui.sync(w, cx)

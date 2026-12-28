@@ -192,6 +192,9 @@ impl Desktop {
             scroll("mentions").flex_initial().max_h(px(264.)).track_scroll(&self.mentions).gap(px(1.)).children(rows);
         let card = overlays::popover(col().child(body), cx).w_full().measure("mention-list", cx).on_mouse_down_out(
             cx.listener(|ui, _, w, cx| {
+                if ui.local.asking {
+                    return;
+                }
                 ui.s.close_mention();
                 ui.sync(w, cx)
             }),

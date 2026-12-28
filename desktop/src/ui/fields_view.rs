@@ -125,7 +125,7 @@ impl Select {
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .on_mouse_down_out(cx.listener(move |ui, _, w, cx| {
-                    if ui.s.data("field-menu") == key {
+                    if !ui.local.asking && ui.s.data("field-menu") == key {
                         ui.s.cache.remove("field-menu");
                         ui.sync(w, cx)
                     }
