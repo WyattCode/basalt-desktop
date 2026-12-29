@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use basalt_common::util::write_atomic;
+use basalt_common::util::write_once;
 
 use crate::app::{App, Sess};
 
@@ -34,7 +34,7 @@ impl Part {
     }
 
     fn write(&self, chat: &Path) -> Result<(), String> {
-        write_atomic(&file(chat), serde_json::to_string(self).map_err(|e| e.to_string())?.as_bytes())
+        write_once(&file(chat), serde_json::to_string(self).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.error)
     }
 }
 
@@ -91,9 +91,10 @@ fn keep(app: &App, s: &Arc<Sess>, over: &AtomicBool, last: &mut Option<(u64, u64
     let now = (s.turns.changes(), s.saved.load(Ordering::SeqCst));
     if *last != Some(now) {
         let part = s.turns.read(|t| Part::of(t, now.1));
-        // a full disk shows when the chat is saved
-        let _ = app.chats.path(&s.id).and_then(|f| part.write(&f));
-        *last = Some(now);
+        // a full disk shows when the chat is saved, and a file that is held is written with the next look
+        if app.chats.path(&s.id).and_then(|f| part.write(&f)).is_ok() {
+            *last = Some(now);
+        }
     }
     true
 }

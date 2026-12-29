@@ -177,7 +177,12 @@ impl Desktop {
             dialog_body().child(dialog_heading(title)).child(dialog_summary(description)),
             dialog_actions()
                 .child(self.dialog_action(cx, "operation-cancel", dialog_cancel(), false, |s| s.modal = None))
-                .child(self.dialog_action(cx, "operation-accept", dialog_accept(verb), true, State::confirm_engine)),
+                .child(if self.s.confirm_held() {
+                    dialog_disabled(verb).debug_selector(|| "operation-held".into()).into_any_element()
+                } else {
+                    self.dialog_action(cx, "operation-accept", dialog_accept(verb), true, State::confirm_engine)
+                        .into_any_element()
+                }),
             cx,
         )
     }

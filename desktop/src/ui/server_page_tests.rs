@@ -532,7 +532,9 @@ fn engine_confirmations_and_scrollable_checks_have_fixed_actions(cx: &mut TestAp
         }
         click(win, id);
         let card = win.debug_bounds("engine-confirmation").unwrap();
-        let accept = win.debug_bounds("operation-accept").unwrap();
+        // a slot is busy: the engine would refuse to sleep or unload, and that button waits in the same place
+        let accept = if id == "engine-stop" { "operation-accept" } else { "operation-held" };
+        let accept = win.debug_bounds(accept).unwrap_or_else(|| panic!("missing {accept}"));
         assert!(card.size.width <= px(440.));
         assert_eq!(card.bottom() - accept.bottom(), px(22.));
         click(win, "operation-cancel");

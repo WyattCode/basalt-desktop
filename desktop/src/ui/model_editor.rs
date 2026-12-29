@@ -2,6 +2,7 @@ use super::{fields_view::*, shell::*, *};
 use basalt_desktop::{
     fit::context,
     i18n::{t, tf, tm},
+    model_settings::Then,
 };
 
 fn caption(name: &'static str) -> Div {
@@ -185,6 +186,32 @@ fn fields(s: &State, gap: Pixels, cx: &Cx) -> Div {
     }
     out
 }
+/// A model's name for a button or a status, cut where a long one would push the others out.
+fn short_name(s: &State, alias: &str, file: &str) -> String {
+    const LONGEST: usize = 24;
+    let name = engine_view::display_name(s, alias, file);
+    if name.chars().count() <= LONGEST {
+        return name;
+    }
+    format!("{}…", name.chars().take(LONGEST - 1).collect::<String>().trim_end())
+}
+fn restart_with(s: &State, alias: &str, file: &str) -> String {
+    tf("Restart with {0}", &[&short_name(s, alias, file)])
+}
+/// What the engine runs, as seen from the settings of one model.
+fn status(s: &State) -> String {
+    if !s.editor.running {
+        t("Stopped").into()
+    } else if s.edits_loaded_model() {
+        t("Running").into()
+    } else if s.nothing_loaded() {
+        t("No model loaded").into()
+    } else if s.model().is_empty() {
+        t("Engine running").into()
+    } else {
+        tf("{0} is running", &[&short_name(s, s.model(), "")])
+    }
+}
 impl Desktop {
     pub(super) fn model_editor(&self, window: &Window, cx: &Cx) -> Div {
         let s = &self.s;
@@ -209,8 +236,8 @@ impl Desktop {
                 row()
                     .pt(px(2.))
                     .gap(px(7.))
-                    .child(steps::status_hexagon(if e.running { GREEN } else { 0x6c6f76 }))
-                    .child(word(if e.running { t("Running") } else { t("Stopped") }, 13., SOFT)),
+                    .child(steps::status_hexagon(if e.running && !s.nothing_loaded() { GREEN } else { 0x6c6f76 }))
+                    .child(word(status(s), 13., SOFT)),
             );
         let ctx = row()
             .w_full()
@@ -235,16 +262,25 @@ impl Desktop {
         let body = div().flex().flex_row().w_full().gap(px(22.)).flex_none().child(form).child(plan);
         let body = col().id("ms-scroll").min_h_0().overflow_y_scroll().px(px(24.)).py(gap).child(body);
         let invalid = !e.valid;
-        let save = if e.running { t("Save and restart") } else { t("Save") };
+        let save = if !e.running {
+            t("Save").into()
+        } else if s.edits_loaded_model() {
+            t("Save and restart").into()
+        } else {
+            restart_with(s, text(&e.original["alias"]), text(&e.original["model"]))
+        };
+        let ready = !invalid && !e.saving;
         let footer = dialog_footer()
             .px(px(24.))
             .pb(px(24.))
             .child(word(tm(&s.error).into_owned(), 12.5, RED).min_w_0().flex_1())
             .child(self.dialog_action(cx, "ms-cancel", dialog_cancel(), false, State::close_model))
-            .when(invalid || e.saving, |d| d.child(dialog_disabled(if e.saving { t("Saving…") } else { save })))
-            .when(!invalid && !e.saving, |d| {
-                d.child(self.dialog_action(cx, "ms-save", dialog_accept(save), true, State::save_model))
-            });
+            .when(ready && e.running, |d| {
+                let only = dialog_cancel_style(t("Save only")).measure("ms-save-only", cx);
+                d.child(action(cx, "ms-save-only", only, |s| s.save_model_then(Then::Nothing)))
+            })
+            .when(!ready, |d| d.child(dialog_disabled(if e.saving { t("Saving…").into() } else { save.clone() })))
+            .when(ready, |d| d.child(self.dialog_action(cx, "ms-save", dialog_accept(save), true, State::save_model)));
         let card = dialog_frame(940.)
             .measure("ms-dialog", cx)
             .when(s.data("field-menu").is_null(), |d| {
@@ -260,5 +296,50 @@ impl Desktop {
             .child(body)
             .child(footer);
         dialog_layer(card)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Page, json, window_tests::window};
+    use super::{restart_with, status};
+    use gpui::{TestAppContext, px, size};
+
+    #[gpui::test]
+    fn the_buttons_say_what_a_save_does_to_the_engine(cx: &mut TestAppContext) {
+        let (view, win) = window(cx, Page::Models);
+        win.simulate_resize(size(px(960.), px(640.)));
+        let name = "A model with a name as long as they come";
+        for (state, loaded, only, says) in [
+            ("stopped", "", false, "Stopped"),
+            ("running", "edited", true, "Running"),
+            ("running", "other", true, "other is running"),
+            ("running", "", true, "No model loaded"),
+        ] {
+            win.update(|w, app| {
+                view.update(app, |ui, cx| {
+                    let s = &mut ui.s;
+                    s.close_model();
+                    s.server = json!({"state":state});
+                    s.models = json!({"local":[{"model":"m","path":"/m"},{"model":"o","path":"/o"}],
+                        "catalog":{"models":[{"id":"m","name":name},{"id":"o","name":name}]}});
+                    let entries = json!([{"model":"/m","alias":"edited"},{"model":"/o","alias":"other"}]);
+                    s.config = json!({"text":json!({"models":entries}).to_string()});
+                    let value = |id| if id == loaded { "loaded" } else { "unloaded" };
+                    s.frame = json!({"models":[{"id":"edited","status":{"value":value("edited")}},
+                        {"id":"other","status":{"value":value("other")}}]});
+                    s.open_model("m");
+                    ui.sync(w, cx);
+                    assert_eq!(status(&ui.s), says);
+                    assert!(restart_with(&ui.s, name, "").chars().count() <= 37);
+                })
+            });
+            win.run_until_parked();
+            let at = format!("{state}, {loaded:?} loaded");
+            assert_eq!(win.debug_bounds("ms-save-only").is_some(), only, "{at}");
+            let (dialog, save) = (win.debug_bounds("ms-dialog").unwrap(), win.debug_bounds("ms-save").unwrap());
+            let cancel = win.debug_bounds("ms-cancel").unwrap();
+            assert!(cancel.left() > dialog.left() && save.right() < dialog.right(), "{at}");
+        }
     }
 }

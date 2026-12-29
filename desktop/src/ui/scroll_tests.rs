@@ -540,3 +540,52 @@ fn turns_that_change_off_screen_are_measured_again(cx: &mut TestAppContext) {
     change(win, answer(19));
     assert_eq!(range(win), before);
 }
+
+/// A message of several lines makes the text field grow and moves the end of the chat. Whoever was at the end still
+/// is, so what is sent and its reply come into view. Whoever scrolled up stays where he reads.
+#[gpui::test]
+fn a_chat_follows_its_end_after_the_text_field_grew(cx: &mut TestAppContext) {
+    let turns: Vec<_> = (0..20)
+        .flat_map(|n| [json!({"role":"user","content":"Next"}), json!({"role":"assistant","content":answer(n)})])
+        .collect();
+    let (view, win) = chat_with(cx, turns);
+    let type_text = |win: &mut VisualTestContext, text: &str| {
+        win.update(|w, app| {
+            view.update(app, |ui, cx| {
+                ui.s.fields.insert("message", text.into());
+                ui.sync(w, cx);
+            })
+        });
+        win.run_until_parked();
+    };
+    let send = |win: &mut VisualTestContext| {
+        win.update(|w, app| {
+            view.update(app, |ui, cx| {
+                ui.s.fields.insert("message", String::new());
+                ui.s.chat.turns.push(json!({"role":"user","content":"One\nTwo\nThree"}));
+                ui.s.chat.streaming = true;
+                ui.sync(w, cx);
+            })
+        });
+        win.run_until_parked();
+    };
+    let left = |win: &mut VisualTestContext| {
+        win.update(|_, app| {
+            let handle = &view.read(app).transcripts[0];
+            handle.max_offset().y + handle.offset().y
+        })
+    };
+    assert!(left(win) <= px(1.), "a chat opens at its end");
+    type_text(win, "One\nTwo\nThree\nFour");
+    assert!(left(win) > px(20.), "the field grew: {}", left(win));
+    send(win);
+    assert!(left(win) <= px(1.), "{} below the end of the view", left(win));
+
+    let composer = win.debug_bounds("chat-composer").unwrap();
+    turn_wheel(win, point(composer.center().x, composer.top() - px(30.)), 600.);
+    let up = left(win);
+    assert!(up > px(500.));
+    type_text(win, "One\nTwo\nThree\nFour");
+    send(win);
+    assert!(left(win) > px(500.), "the reader was moved from {up} to {}", left(win));
+}

@@ -223,7 +223,7 @@ fn session(app: &App, id: &str) -> Result<Arc<Sess>, Bad> {
                 rec = saved;
                 crate::interrupted::remove(&file);
             }
-            Err(e) => eprintln!("basalt-agent: {e}"),
+            Err(e) => eprintln!("basalt-agent: {}", e.error),
         }
     }
     crate::jobs::orphaned(&mut rec.turns, false);
@@ -577,7 +577,7 @@ fn reply(
             }
             ctx.lap(&s2.turns);
             s2.turns.flush();
-            let saved = a.save(&s2).is_ok();
+            let saved = a.save(&s2).inspect_err(|e| crate::runloop::not_saved(&s2.turns, e)).is_ok();
             if let Some(k) = keeper.take() {
                 k.end(saved);
             }

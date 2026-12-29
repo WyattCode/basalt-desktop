@@ -73,6 +73,9 @@ impl State {
             return;
         }
         self.ask_of(salty, model, &mut body);
+        if !salty && !self.chat.streaming {
+            self.chat.panel_chosen = false;
+        }
         if from.is_none() {
             self.fields.remove(box_key(salty));
             self.conv_mut(salty).files.clear();

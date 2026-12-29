@@ -509,4 +509,9 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("{0} is not an image the viewer shows", "{0} 不是查看器可显示的图片"),
     ("{0} is larger than {1} MB.", "{0} 超过了 {1} MB。"),
     ("{0} is {1} MB: files up to 10 MB go with a question", "{0} 大小为 {1} MB：每个问题只能附带 10 MB 以内的文件"),
+    ("Engine running", "引擎正在运行"),
+    ("{0} is running", "{0} 正在运行"),
+    ("Restart with {0}", "用 {0} 重启"),
+    ("Save only", "仅保存"),
+    ("Saved. The engine uses these settings after its next restart.", "已保存。引擎下次重启后使用这些设置。"),
 ];

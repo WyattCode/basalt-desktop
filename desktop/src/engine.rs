@@ -2,6 +2,10 @@ use crate::i18n::{t, tf};
 use crate::state::*;
 use serde_json::{Value as V, json};
 
+/// A slot that takes a request or writes its reply.
+pub fn slot_busy(slot: &V) -> bool {
+    slot["is_processing"] == true || !matches!(text(&slot["state"]), "" | "idle")
+}
 pub fn prompt_rate(r: &V) -> f64 {
     let ms = number(&r["prompt_ms"]);
     if ms > 0. { (number(&r["prompt_tokens"]) - number(&r["reused"])).max(0.) * 1000. / ms } else { 0. }
@@ -168,6 +172,17 @@ impl State {
             self.server_op_for(op, id)
         }
     }
+    /// A reply is being made: a slot of the engine is busy, or a chat of this app is in the middle of its turn. The
+    /// engine refuses to unload a model or put it to sleep while a request runs, and between two steps of a turn it is
+    /// idle only until the next one, which would load the model again. A chat that waits for the user, or has only
+    /// commands left running, does not count.
+    pub fn answering(&self) -> bool {
+        list(&self.frame["slots"]).iter().any(slot_busy) || self.live.values().any(|chat| chat.running && !chat.waiting)
+    }
+    /// The open confirmation asks for what the engine refuses while it answers: its button waits for the reply to end.
+    pub fn confirm_held(&self) -> bool {
+        matches!(text(&self.data("engine-confirm")["op"]), "sleep" | "unload") && self.answering()
+    }
     /// The engine runs and holds none of its models: the last one was unloaded, or one did not load.
     pub fn nothing_loaded(&self) -> bool {
         let models = list(&self.frame["models"]);
@@ -190,7 +205,7 @@ impl State {
             })
     }
     pub fn confirm_engine(&mut self) {
-        if self.modal.as_deref() != Some("engine-confirm") {
+        if self.modal.as_deref() != Some("engine-confirm") || self.confirm_held() {
             return;
         }
         self.modal = None;
@@ -471,6 +486,44 @@ mod tests {
             assert_eq!(s.outbox.len(), 1);
             assert_eq!(s.outbox[0]["args"], json!(["POST", route, {"model":"other"}]));
         }
+    }
+    /// The engine refuses to unload a model or put it to sleep while it answers. The confirmation waits for the reply
+    /// to end in place of sending what would be refused, and Stop, which interrupts, does not wait.
+    #[test]
+    fn a_confirmation_waits_while_the_engine_answers() {
+        for op in ["unload", "sleep"] {
+            let mut s = State::default();
+            s.server = json!({"state":"running"});
+            s.frame = json!({"models":[{"id":"gemma","status":{"value":"loaded"}}],"slots":[{"state":"generating"}]});
+            s.ask_engine_for(op, Some("gemma"));
+            assert!(s.confirm_held());
+            s.confirm_engine();
+            assert!(s.outbox.is_empty());
+            assert_eq!(s.modal.as_deref(), Some("engine-confirm"));
+            s.frame["slots"] = json!([{"state":"idle"}]);
+            assert!(!s.confirm_held());
+            s.confirm_engine();
+            assert_eq!(s.outbox.len(), 1);
+        }
+        // between two steps of a turn the engine is idle, and the turn is not over
+        let mut s = State::default();
+        s.server = json!({"state":"running"});
+        s.frame = json!({"models":[{"id":"gemma","status":{"value":"loaded"}}],"slots":[{"state":"idle"}]});
+        let chat = |running, waiting| crate::groups::Live { seq: 1, running, waiting };
+        s.live.insert("chat".into(), chat(true, false));
+        s.ask_engine_for("unload", Some("gemma"));
+        assert!(s.confirm_held());
+        for settled in [chat(true, true), chat(false, false)] {
+            s.live.insert("chat".into(), settled);
+            assert!(!s.confirm_held(), "{settled:?}");
+        }
+        let mut s = State::default();
+        s.server = json!({"state":"running"});
+        s.frame = json!({"engine":{"model":"gemma"},"slots":[{"is_processing":true}]});
+        s.ask_engine("stop");
+        assert!(!s.confirm_held());
+        s.confirm_engine();
+        assert_eq!(s.outbox.len(), 1);
     }
     #[test]
     fn a_confirmation_cannot_unload_a_new_model() {

@@ -4,7 +4,7 @@ use super::*;
 use basalt_desktop::{
     buddy::{
         Mind, Mood, Place,
-        trip::{Event, Phase, Site, Trip},
+        trip::{self, Event, Phase, Site, Trip},
     },
     i18n::t,
 };
@@ -78,6 +78,8 @@ pub(super) struct Buddy {
     /// A dialog lies over the window.
     covered: bool,
     active: bool,
+    /// The open chat has no messages, so none can take his room.
+    empty: bool,
     ledge: Option<Ledge>,
     at: At,
     /// Where he rests on the open chat's field and on the panel's, from its left end to its right.
@@ -129,6 +131,7 @@ impl Buddy {
             stays: false,
             covered: false,
             active: window.is_window_active(),
+            empty: true,
             ledge: None,
             at: At::Edge,
             rests: [0.86, 0.9],
@@ -182,6 +185,7 @@ impl Buddy {
     pub fn observe(&mut self, s: &State, asking: bool, cx: &mut Context<Self>) {
         self.mind.observe(s);
         self.stays = s.buddy.still;
+        self.empty = s.chat.turns.is_empty();
         self.covered = asking || s.modal.as_deref().is_some_and(|m| !shell::is_menu(m));
         let shown_again = std::mem::replace(&mut self.hidden, s.buddy.hidden) && !self.hidden;
         let (there, new) = (self.there(), s.buddy_place());
@@ -192,7 +196,6 @@ impl Buddy {
         }
         if !self.moves() || self.press.held {
             if old != new {
-                self.press = Press::default();
                 self.stop();
                 self.live(cx);
             }
@@ -243,7 +246,7 @@ impl Buddy {
     /// Whatever moves ends here, and he is simply in his place.
     fn stop(&mut self) {
         (self.life, self.trip, self.shake, self.next, self.lounge) = (None, None, None, None, None);
-        (self.at, self.sink, self.landing) = (At::Edge, 0., false);
+        (self.at, self.sink, self.landing, self.press) = (At::Edge, 0., false, Press::default());
         self.lava.clear();
         self.hush();
     }
@@ -296,7 +299,7 @@ impl Buddy {
     /// How far the text has come down into his room, in picture pixels; more than 0 pushes him down.
     fn pushed(&self, scale: f32) -> f32 {
         let scroll = match self.place {
-            Some(Place::Main) => &self.scrolls[0],
+            Some(Place::Main) if !self.empty => &self.scrolls[0],
             Some(Place::Field) => &self.scrolls[1],
             _ => return -1.,
         };
@@ -320,6 +323,7 @@ impl Buddy {
                         (self.x, self.y) = (ledge.at(rest), ledge.top as f32);
                     }
                 },
+                At::Slip if ledge.beside.is_none() => (self.at, self.sink) = (At::Edge, trip::DEEP),
                 At::Slip | At::Air => {}
             }
         }
@@ -459,7 +463,9 @@ impl Buddy {
     /// only beside it. `height` is where his feet are, in picture pixels above the ground.
     fn stamp(&self, frame: usize, brush: &Brush, height: i32, hexagon: bool, window: &mut Window) {
         let from = match self.ledge {
-            Some(ledge) if self.at == At::Slip => (ledge.right - brush.at.0 + brush.k - 1).div_euclid(brush.k),
+            Some(ledge) if self.at == At::Slip && self.trip.is_none() => {
+                (ledge.right - brush.at.0 + brush.k - 1).div_euclid(brush.k)
+            }
             _ => -FEET.0,
         };
         for b in self.art.frame(frame) {

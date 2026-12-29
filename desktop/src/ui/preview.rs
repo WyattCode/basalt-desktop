@@ -38,7 +38,7 @@ impl Desktop {
     pub fn preview_area(&self, cx: &Cx) -> Div {
         let slot = self.preview.clone();
         let weak = cx.weak_entity();
-        let key = self.s.project.viewer_generation;
+        let key = self.s.project.preview_generation;
         let needs_load = slot.borrow().key.as_ref() != Some(&key);
         let body = needs_load.then(|| text(self.s.data("preview-html")).to_owned());
         if !active(&self.s) {
@@ -49,8 +49,12 @@ impl Desktop {
                 |_, _, _| (),
                 move |bounds, _, window, app| {
                     let mut state = slot.borrow_mut();
-                    let result = if let Some(body) = body {
-                        state.view = None;
+                    let result = if let (Some(body), Some(view)) = (&body, &state.view) {
+                        // the page before it stays in view until the new one draws
+                        view.load_html(&basalt_desktop::web_preview::document(body))
+                            .and_then(|()| view.set_bounds(rect(bounds)))
+                            .map(|()| state.key = Some(key))
+                    } else if let Some(body) = body {
                         basalt_desktop::web_preview::builder(&body)
                             .with_bounds(rect(bounds))
                             .build_as_child(window)

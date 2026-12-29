@@ -211,7 +211,9 @@ impl Work {
         let done = |v: Result<Value, String>| v.map(Answer::Done);
         match name {
             "read" => done(fs::read(&f.path, need("path")?, n("from").unwrap_or(1), n("limit"), max).map(|r| json!(r))),
-            "search" => done(fs::search(&f.path, s("path").unwrap_or(""), need("query")?).map(|h| json!(h))),
+            "search" => done(
+                fs::search(&f.path, s("path").unwrap_or(""), need("query")?, args["literal"] == true).map(|h| json!(h)),
+            ),
             "list" => {
                 done(fs::tree(&f.path, s("path").unwrap_or(""), n("depth").unwrap_or(2)).map(|t| json!({"entries": t})))
             }

@@ -176,6 +176,7 @@ impl Desktop {
             self.file_image.recent = Some((key, picture.clone()));
         }
         if let Err(error) = &result
+            && self.file_image.zoomed
             && self.file_image.result.is_some()
         {
             self.s.error = tf("Could not enlarge this image. {0}", &[&tm(error)]);
@@ -211,12 +212,21 @@ impl Desktop {
         let zoom = self.s.modal.as_deref() == Some("file-zoom");
         let svg = panels::svg_file(&self.s).then(|| SvgTarget::panel(density, zoom));
         if self.file_image.generation != Some(generation) {
+            // a file that is read again stays in view until the new one is ready
+            let again = self.file_image.generation.is_some();
+            let shown = self.file_image.result.take().filter(|_| again);
             self.file_image.reset(Some(generation));
+            self.file_image.result = shown;
             let raw = text(&v["text"]);
             let lexer = basalt_desktop::highlight::Lexer::of_file(self.s.field("view-path"));
-            let line = self.s.project.line;
+            let line = self.s.project.line.filter(|_| !again);
             self.source.update(cx, |input, cx| {
-                input.set_text(raw.strip_suffix('\n').unwrap_or(raw), cx);
+                let raw = raw.strip_suffix('\n').unwrap_or(raw);
+                if again {
+                    input.refresh_text(raw, cx)
+                } else {
+                    input.set_text(raw, cx)
+                }
                 input.set_language(lexer);
                 if let Some(line) = line {
                     input.jump_to_line(line, cx);

@@ -45,6 +45,8 @@ pub struct Conversation {
     pub seq: u64,
     pub answering: bool,
     pub opened_files: std::collections::HashSet<String>,
+    /// The user chose what the panel shows: until the next message, a file the reply edits does not take its place.
+    pub panel_chosen: bool,
 }
 /// A chat being read from the Agent. Its events wait here until the read says which of them it already holds.
 pub struct Opening {
@@ -369,9 +371,12 @@ impl State {
             self.enqueue(salty, text(&c.turns[u]["content"]).into(), Some(u));
         }
     }
-    /// Open a copy of the chat up to turn `end`, named after it, so the two can be told apart in the sidebar.
+    /// Open a copy of the chat up to turn `end`, named after it. The mark goes first: the sidebar cuts a long title
+    /// at its end, and the two must be told apart there.
     pub fn branch_chat(&mut self, end: usize) {
-        let title = format!("{} (branch)", self.chat.title.trim_end_matches(" (branch)"));
+        let mark = t("Branch: ");
+        let of = self.chat.title.trim_start_matches("Branch: ").trim_start_matches(mark);
+        let title = format!("{mark}{of}");
         let body =
             json!({"title":title,"folder":self.chat.folder,"mode":self.chat.mode.id(),"turns":&self.chat.turns[..end]});
         self.post("/a/v1/chats", body, |s, v| s.open_chat(text(&v["id"]).to_owned()));
@@ -423,12 +428,15 @@ impl State {
                 last = Some(path.to_owned());
             }
         }
-        if let Some(path) = last
-            && self.page == Page::Chat
-            && matches!(self.panel, Panel::Closed | Panel::Files)
-        {
+        let Some(path) = last else { return };
+        if self.page != Page::Chat || !matches!(self.panel, Panel::Closed | Panel::Files) {
+            return;
+        }
+        if self.panel == Panel::Files && !self.data("viewer").is_null() && self.field("view-path") == path {
+            self.read_file();
+        } else if !self.chat.panel_chosen {
             self.panel = Panel::Files;
-            self.open_file(path);
+            self.show_file(path);
         }
     }
     pub fn agent_event(&mut self, v: &V) {

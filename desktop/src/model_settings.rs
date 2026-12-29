@@ -6,6 +6,14 @@ use crate::{
 use basalt_common::context;
 use serde_json::{Value as V, json};
 
+/// What a running engine does once a model's settings are saved.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Then {
+    /// It goes on as it is, and reads the settings when it next starts.
+    Nothing,
+    /// It starts again with the model whose settings were saved.
+    StartEdited,
+}
 #[derive(Default)]
 pub struct Editor {
     pub id: String,
@@ -452,14 +460,22 @@ impl State {
         };
         true
     }
+    /// Whether the settings in front are those of the model that is loaded now.
+    pub fn edits_loaded_model(&self) -> bool {
+        text(&self.editor.original["alias"]).eq_ignore_ascii_case(self.model())
+    }
+    /// Save, and start a running engine again with this model.
     pub fn save_model(&mut self) {
+        self.save_model_then(Then::StartEdited)
+    }
+    pub fn save_model_then(&mut self, then: Then) {
         if self.modal.as_deref() != Some("model-settings") || self.editor.saving || !self.validate_context() {
             return;
         }
         self.stop_plans();
         self.editor.pending_since = None;
         self.editor.saving = true;
-        self.request("manager:request", json!(["GET", "/m/v1/config"]), |s, r| {
+        self.request("manager:request", json!(["GET", "/m/v1/config"]), move |s, r| {
             if s.modal.as_deref() != Some("model-settings") || !s.editor.saving {
                 return;
             }
@@ -473,8 +489,8 @@ impl State {
                     return;
                 }
             };
-            let restart = s.editor.running;
-            if restart != (s.server["state"] == "running") {
+            let running = s.editor.running;
+            if running != (s.server["state"] == "running") {
                 s.editor.saving = false;
                 s.error = t("The engine state changed. Reopen settings before saving.").into();
                 return;
@@ -487,12 +503,24 @@ impl State {
                 s.modal = None;
                 s.config_written(source, reply);
                 s.plans.answers.remove(&s.editor.id);
+                let same = s.edits_loaded_model();
                 let edited = text(&s.editor.original["alias"]).to_owned();
                 s.editor = Default::default();
                 s.notice = t("Saved model settings.").into();
                 s.refresh_models();
-                if restart {
-                    s.restart_engine(&edited);
+                match then {
+                    _ if !running => {}
+                    Then::Nothing => {
+                        s.notice = "Saved. The engine uses these settings after its next restart.".into();
+                    }
+                    Then::StartEdited => {
+                        if !same {
+                            // the open chat goes along: asking the model before it would load that one again
+                            s.choose_model(&edited);
+                            s.chat.picked.clear();
+                        }
+                        s.restart_engine(&edited);
+                    }
                 }
             };
             s.put_change_or(revision, source, make, done, |s| s.editor.saving = false);
@@ -692,6 +720,36 @@ mod tests {
         assert_eq!(s.outbox.last().unwrap()["args"][1], "/m/v1/server/stop");
         reply(&mut s, V::Null);
         assert_eq!(s.outbox.last().unwrap()["args"][1], "/m/v1/server/start");
+    }
+    #[test]
+    fn a_running_engine_goes_on_or_starts_again_with_the_edited_model() {
+        for (then, wanted, picked) in [(Then::Nothing, None, "other"), (Then::StartEdited, Some("custom"), "")] {
+            let mut s = editor();
+            s.close_model();
+            let mut cfg = config(text(&s.config["text"])).unwrap();
+            cfg["models"].as_array_mut().unwrap().push(json!({"model":"/other","alias":"other"}));
+            s.config = json!({"text":cfg.to_string()});
+            s.server = json!({"state":"running"});
+            s.frame = json!({"models":[{"id":"other","status":{"value":"loaded"}},{"id":"custom","status":{"value":"unloaded"}}]});
+            s.chat.picked = "other".into();
+            s.open_model("tiny");
+            assert!(!s.edits_loaded_model());
+            s.choose_setting("kv", "int8");
+            s.save_model_then(then);
+            let read = s.config.clone();
+            reply(&mut s, read);
+            assert_eq!(s.outbox.last().unwrap()["args"][0], "PUT");
+            reply(&mut s, V::Null);
+            let stops = s.outbox.last().unwrap()["args"][1] == "/m/v1/server/stop";
+            assert_eq!(stops, wanted.is_some());
+            if stops {
+                reply(&mut s, json!({"state":"stopped"}));
+            } else {
+                assert!(s.notice.contains("next restart"), "{}", s.notice);
+            }
+            assert_eq!(s.data("want-model").as_str(), wanted);
+            assert_eq!(s.chat.picked, picked, "a chat does not bring the model before back");
+        }
     }
     #[test]
     fn changed_entry_or_failed_write_cannot_restart() {

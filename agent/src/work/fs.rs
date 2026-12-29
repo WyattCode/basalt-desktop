@@ -280,20 +280,30 @@ pub struct Found {
     pub passed: Vec<String>,
 }
 
-/// Lines containing `query` (case-insensitive) in text files under `rel`; at most SEARCH_MAX_HITS.
-pub fn search(root: &Path, rel_dir: &str, query: &str) -> Result<Found, String> {
+/// Lines matching the regular expression `query`, or holding it as it stands when `literal` (case-insensitive), in text files under `rel`; at most SEARCH_MAX_HITS.
+pub fn search(root: &Path, rel_dir: &str, query: &str, literal: bool) -> Result<Found, String> {
     let mut files = Vec::new();
     collect_files(&resolve(root, rel_dir)?, &mut files);
     files.sort();
-    search_in(files.into_iter().map(|f| (f.clone(), rel(root, &f))), query)
+    search_in(files.into_iter().map(|f| (f.clone(), rel(root, &f))), query, literal)
 }
 
 /// `search` in these files, each with its name in the answer.
-pub fn search_in(files: impl IntoIterator<Item = (PathBuf, String)>, query: &str) -> Result<Found, String> {
+pub fn search_in(
+    files: impl IntoIterator<Item = (PathBuf, String)>,
+    query: &str,
+    literal: bool,
+) -> Result<Found, String> {
     if query.trim().is_empty() {
         return Err("search for at least one character".into());
     }
-    let q = query.to_lowercase();
+    let text = if literal { regex::escape(query) } else { query.to_owned() };
+    let q = regex::RegexBuilder::new(&text).case_insensitive(true).build().map_err(|e| {
+        format!(
+            "the query is not a valid regular expression; to find it as it stands, set literal to true
+{e}"
+        )
+    })?;
     let mut found = Found::default();
     for (f, r) in files {
         let Ok(file) = std::fs::File::open(&f) else { continue };
@@ -310,7 +320,7 @@ pub fn search_in(files: impl IntoIterator<Item = (PathBuf, String)>, query: &str
         while let Ok(Some(_)) = lines.next(&mut line, FILE_MAX_BYTES as usize) {
             at += 1;
             let Ok(l) = std::str::from_utf8(&line) else { continue };
-            if !l.to_lowercase().contains(&q) {
+            if !q.is_match(l.trim_end_matches(['\r', '\n'])) {
                 continue;
             }
             if found.hits.len() == SEARCH_MAX_HITS {
@@ -616,18 +626,37 @@ mod tests {
     fn a_search_that_stops_early_says_so_and_large_files_are_searched_too() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("many.txt"), "Legend\n".repeat(201)).unwrap();
-        let f = search(d.path(), "", "legend").unwrap();
+        let f = search(d.path(), "", "legend", false).unwrap();
         assert_eq!((f.hits.len(), f.more), (200, true));
         std::fs::write(d.path().join("many.txt"), "Legend\n".repeat(200)).unwrap();
-        assert!(!search(d.path(), "", "legend").unwrap().more, "200 of 200 is all of them");
+        assert!(!search(d.path(), "", "legend", false).unwrap().more, "200 of 200 is all of them");
         std::fs::write(d.path().join("app.log"), "nothing here\n".repeat(170_000) + "one FAULT\n").unwrap();
         std::fs::write(d.path().join("blob.bin"), [b"fault\n".as_slice(), &[0; 9]].concat()).unwrap();
-        let f = search(d.path(), "", "fault").unwrap();
+        let f = search(d.path(), "", "fault", false).unwrap();
         assert_eq!(f.hits, [Hit { path: "app.log".into(), line: 170_001, text: "one FAULT".into() }]);
         std::fs::write(d.path().join("dump.txt"), "x\n".repeat(64 << 10)).unwrap();
         let dump = std::fs::File::options().write(true).open(d.path().join("dump.txt")).unwrap();
         dump.set_len(SEARCHED_MAX_BYTES + 1).unwrap();
-        assert_eq!(search(d.path(), "", "fault").unwrap().passed, ["dump.txt"]);
+        assert_eq!(search(d.path(), "", "fault", false).unwrap().passed, ["dump.txt"]);
+    }
+
+    #[test]
+    fn a_search_reads_its_query_as_a_regular_expression() {
+        let d = tempfile::tempdir().unwrap();
+        let text = "let ready = init();\nif (ready && loaded) {\n  draw(items[0]);\r\n}\nscene.background = FOG;\n";
+        std::fs::write(d.path().join("a.js"), text).unwrap();
+        let lines = |q: &str| search(d.path(), "", q, false).unwrap().hits.iter().map(|h| h.line).collect::<Vec<_>>();
+        assert_eq!(lines("init|fog"), [1, 5]);
+        assert_eq!(lines(r"draw\(|scene\."), [3, 5]);
+        assert_eq!(lines("if.*loaded"), [2]);
+        assert_eq!(lines("^let"), [1]);
+        assert_eq!(lines(r"\);$"), [1, 3], "a line ends before its CR");
+        assert_eq!(lines(r"items\[0\]"), [3]);
+        assert_eq!(lines("ready && loaded"), [2], "&& is text");
+        let e = search(d.path(), "", "draw(", false).unwrap_err();
+        assert!(e.starts_with("the query is not a valid regular expression") && e.contains("unclosed group"), "{e}");
+        let literal = |q: &str| search(d.path(), "", q, true).unwrap().hits.iter().map(|h| h.line).collect::<Vec<_>>();
+        assert_eq!((literal("DRAW("), literal("items[0]"), literal("init|fog")), (vec![3], vec![3], vec![]));
     }
 
     #[test]
@@ -636,7 +665,7 @@ mod tests {
         let t = tree(d.path(), "", 3).unwrap();
         let names: Vec<&str> = t.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(names, ["src", "src/charts", "src/charts/bench.ts", "logo.png"]);
-        let hits = search(d.path(), "", "LEGEND").unwrap().hits;
+        let hits = search(d.path(), "", "LEGEND", false).unwrap().hits;
         assert_eq!(hits, vec![Hit { path: "src/charts/bench.ts".into(), line: 2, text: "legend: top".into() }]);
     }
 

@@ -66,8 +66,8 @@ fn work_tools() -> Vec<Value> {
     vec![
         tool("read", "Read a text file in the folder. Lines come numbered; read long files in parts.",
             json!({"path": {"type": "string", "description": "Path relative to the folder"}, "from": {"type": "integer", "description": "First line, from 1"}, "limit": {"type": "integer", "description": "How many lines"}}), &["path"]),
-        tool("search", "Find lines containing some text (case-insensitive) in the folder's files.",
-            json!({"query": {"type": "string"}, "path": {"type": "string", "description": "A subfolder or file to search in; the whole folder when left out"}}), &["query"]),
+        tool("search", "Search the folder's files for a regex, in any case.",
+            json!({"query": {"type": "string"}, "literal": {"type": "boolean", "description": "Query is exact text"}, "path": {"type": "string", "description": "A subfolder or file to search in; the whole folder when left out"}}), &["query"]),
         tool("list", "List files and subfolders.",
             json!({"path": {"type": "string", "description": "A subfolder; the folder itself when left out"}, "depth": {"type": "integer", "description": "Levels to go down, default 2"}}), &[]),
         tool("view_image", "Look at an image file in the folder (png, jpg, gif, webp or svg): it is shown to you. Large images are scaled down.",

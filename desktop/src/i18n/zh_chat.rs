@@ -548,4 +548,7 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("Can I give {0} a longer context?", "能给 {0} 设置更长的上下文吗？"),
     ("How fast is {0} on my box?", "{0} 在我的机器上有多快？"),
     ("What can I tune for {0}?", "{0} 有哪些可以调优的地方？"),
+    ("Branch: ", "分支："),
+    ("The engine could not answer: the engine was stopped.", "引擎无法回答：引擎已停止。"),
+    ("The reply was cut off: the engine was stopped.", "回复被中断：引擎已停止。"),
 ];

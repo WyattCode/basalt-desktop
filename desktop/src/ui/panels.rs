@@ -27,9 +27,7 @@ pub(super) fn file_size(bytes: f64) -> String {
 }
 
 fn back(s: &mut State) {
-    s.clear_project_item("viewer");
-    s.fields.remove("view-path");
-    s.cache.remove("view-source");
+    s.close_file();
     s.focus = Some("message");
 }
 

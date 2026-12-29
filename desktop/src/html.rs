@@ -163,11 +163,15 @@ impl State {
         let source = text(&self.data("viewer")["text"]);
         match assets.rewrite(path, source) {
             Ok(output) if assets.pending.is_empty() => {
-                self.cache.insert("preview-html".into(), V::String(output));
+                self.show_page(output);
             }
             Ok(_) => self.next_resource(assets),
             Err(e) => self.preview_error(e),
         }
+    }
+    fn show_page(&mut self, page: String) {
+        self.project.preview_generation += 1;
+        self.cache.insert("preview-html".into(), V::String(page));
     }
     fn preview_error(&mut self, e: String) {
         self.error = tf("Could not prepare this preview. {0}", &[&tm(&e)]);
@@ -181,7 +185,7 @@ impl State {
         let Some((kind, path)) = assets.pending.pop_first() else {
             match assets.rewrite(self.field("view-path"), text(&self.data("viewer")["text"])) {
                 Ok(output) => {
-                    self.cache.insert("preview-html".into(), V::String(output));
+                    self.show_page(output);
                     if assets.missing > 0 {
                         self.notice = tf("Some preview assets could not be read ({0}).", &[&assets.missing]);
                     }
@@ -241,6 +245,27 @@ mod tests {
         assert!(out.contains("<\\/SCRIPT>"));
         assert!(out.contains("https://example.com"));
         assert!(!out.contains("x.js"));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_page_that_is_read_again_stays_until_the_new_one_is_ready() {
+        let mut s = State::default();
+        s.chat.folder = json!({"id":"folder"});
+        let answer =
+            |s: &mut State, id: u64, text: &str| s.receive(json!({"id":id,"reply":{"ok":true,"value":{"text":text}}}));
+        s.open_file("demo.html".into());
+        answer(&mut s, 1, "<p>one</p>");
+        let first = s.project.preview_generation;
+        s.read_file();
+        answer(&mut s, 2, "<script src='main.js'></script>");
+        assert_eq!((text(s.data("preview-html")), s.project.preview_generation), ("<p>one</p>", first));
+        answer(&mut s, 3, "let two;");
+        assert!(text(s.data("preview-html")).contains("let two;"));
+        assert_eq!(s.project.preview_generation, first + 1);
+        // the same content again draws nothing
+        s.read_file();
+        answer(&mut s, 4, "<script src='main.js'></script>");
+        assert_eq!(s.outbox.len(), 4);
     }
     #[cfg(target_os = "macos")]
     #[test]

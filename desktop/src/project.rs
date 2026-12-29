@@ -144,6 +144,7 @@ impl State {
             self.buddy.opening = true;
             return;
         }
+        self.chat.panel_chosen = true;
         self.panel = if self.panel == panel { Panel::Closed } else { panel };
         self.refresh_panel();
     }

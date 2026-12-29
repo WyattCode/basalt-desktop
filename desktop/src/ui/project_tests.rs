@@ -1,5 +1,5 @@
 use super::{Page, Panel, V, json, parity_scenes, window_tests::window};
-use gpui::{TestAppContext, point, px, size};
+use gpui::{ScrollDelta, ScrollEvent, TestAppContext, point, px, size};
 
 #[gpui::test]
 fn source_selects_copies_saves_and_attaches_without_editing(cx: &mut TestAppContext) {
@@ -52,6 +52,48 @@ fn source_selects_copies_saves_and_attaches_without_editing(cx: &mut TestAppCont
     });
     click(win, "files-back");
     win.update(|_, app| assert!(view.read(app).s.data("viewer").is_null()));
+}
+
+#[gpui::test]
+fn a_file_that_is_read_again_keeps_its_place_and_another_starts_at_the_top(cx: &mut TestAppContext) {
+    let (view, win) = window(cx, Page::Chat);
+    win.simulate_resize(size(px(1000.), px(680.)));
+    let show = |win: &mut gpui::VisualTestContext, content: String| {
+        win.update(|w, app| {
+            view.update(app, |ui, cx| {
+                ui.s.project.viewer_generation += 1;
+                ui.s.cache.insert("viewer".into(), json!({"text":content}));
+                ui.sync(w, cx);
+            })
+        });
+        win.run_until_parked();
+    };
+    let scrolled = |win: &mut gpui::VisualTestContext| win.update(|_, app| view.read(app).source.read(app).scrolled());
+    win.update(|_, app| {
+        view.update(app, |ui, _| {
+            ui.s.panel = Panel::Files;
+            ui.s.chat.folder = json!({"id":"demo", "name":"playground"});
+            ui.s.fields.insert("view-path", "src/example.txt".into());
+        })
+    });
+    show(win, "line\n".repeat(400));
+    assert_eq!(scrolled(win), px(0.));
+    let position = win.debug_bounds("file-code").unwrap().center();
+    let delta = ScrollDelta::Pixels(point(px(0.), px(-900.)));
+    win.simulate_event(ScrollEvent { position, delta, ..Default::default() });
+    win.run_until_parked();
+    let place = scrolled(win);
+    assert!(place > px(500.), "{place:?}");
+    show(win, "edited\n".repeat(410));
+    assert_eq!(scrolled(win), place);
+    win.update(|w, app| {
+        view.update(app, |ui, cx| {
+            ui.s.open_file("src/other.txt".into());
+            ui.sync(w, cx);
+        })
+    });
+    show(win, "other\n".repeat(400));
+    assert_eq!(scrolled(win), px(0.));
 }
 
 #[gpui::test]

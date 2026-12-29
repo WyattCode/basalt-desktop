@@ -326,6 +326,16 @@ pub fn unsaved(turns: &Arc<Turns>, e: &str) -> Outcome {
     Outcome::Stopped
 }
 
+/// The end of a reply could not be saved: its last line says why, unless it has an error already. The reply stays in the
+/// open chat, and the next save writes it.
+pub fn not_saved(turns: &Arc<Turns>, e: &str) {
+    let last = |t: &[Value]| t.last().filter(|t| t["role"] == "assistant" && t["error"].is_null()).map(|_| t.len() - 1);
+    if let Some(i) = turns.read(last) {
+        turns.edit(i, |t| t["error"] = json!(format!("Could not save this chat. {e}")));
+        turns.flush();
+    }
+}
+
 /// The prompt a reply came after, when the reply `t` filled the context to its end and the prompt had most of it: with a
 /// shorter one it has room to finish.
 fn filled(t: &Value, context: u64) -> Option<(u64, u64)> {

@@ -199,6 +199,10 @@ impl State {
                         if self.cache.remove(STAY).is_some() {
                             return;
                         }
+                        // someone who opened a chat meanwhile stays in it: it may be what waits for the engine
+                        if self.page == Page::Chat && !self.chat.id.is_empty() {
+                            return;
+                        }
                         self.open_chat(String::new());
                         self.chat.picked = id;
                     }
@@ -289,6 +293,24 @@ mod tests {
         s.ask_engine("start");
         assert!(s.data("want-model").is_null());
         assert_eq!(posts(&s), [json!(["POST", "/m/v1/server/start"])]);
+    }
+    #[test]
+    fn a_chat_opened_while_the_engine_starts_stays_open() {
+        for (page, stays) in [(Page::Chat, true), (Page::Engine, false)] {
+            let mut s = state(json!([]));
+            s.server = json!({"state":"stopped"});
+            s.frame = V::Null;
+            s.chat.id = "waits".into();
+            s.choose_model("qwen3");
+            s.ask_engine("start");
+            s.cache.remove("engine-busy");
+            s.page = page;
+            s.server = json!({"state":"running"});
+            s.frame = json!({"models":[{"id":"qwen3","status":{"value":"loaded"}}]});
+            s.drive_model();
+            assert_eq!(s.chat.id == "waits", stays, "{page:?}");
+            assert!(s.data("want-model").is_null());
+        }
     }
     #[test]
     fn an_engine_started_for_another_model_than_the_first_never_loads_the_first() {
@@ -401,13 +423,13 @@ mod tests {
         let qwen4_first = json!({"models":[
             {"id":"qwen4","status":{"value":"loaded"}},
             {"id":"qwen3","status":{"value":"unloaded"}}]});
-        // qwen3 runs; or nothing does, because the settings just changed kept it from loading
-        for (qwen3, edited) in [("loaded", "qwen4"), ("failed", "qwen3")] {
+        // qwen3 runs; or nothing does, because its settings kept it from loading, and it is asked for by name
+        for (qwen3, with) in [("loaded", ""), ("failed", "qwen3")] {
             let mut s = state(json!([
                 {"id":"qwen4","status":{"value":"unloaded"}},
                 {"id":"qwen3","status":{"value":qwen3}}]));
             s.page = Page::Models;
-            s.restart_engine(edited);
+            s.restart_engine(with);
             let answer = |s: &mut State, state: &str| {
                 let id = s.outbox.last().unwrap()["id"].clone();
                 s.receive(json!({"id":id,"reply":{"ok":true,"value":{"state":state}}}));

@@ -200,6 +200,18 @@ impl Input {
     pub fn set_long_paste(&mut self, characters: Option<usize>) {
         self.long_paste = characters;
     }
+    #[cfg(test)]
+    pub fn scrolled(&self) -> gpui::Pixels {
+        self.layout.as_ref().map_or_default(|l| l.scroll.y)
+    }
+    /// The same text after a change: the view stays where it was scrolled to.
+    pub fn refresh_text(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
+        if self.buffer.reset(value.into()) {
+            self.buffer.select(0..0);
+            self.reveal(cx);
+            self.follow = false;
+        }
+    }
     /// Text that is read from its end, as the output of a command is: it opens there. When it grew (`more`), the view
     /// goes along only if it was at the end.
     pub fn set_output(&mut self, value: impl Into<String>, more: bool, cx: &mut Context<Self>) {

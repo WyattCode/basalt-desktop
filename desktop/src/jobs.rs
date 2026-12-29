@@ -125,6 +125,7 @@ impl State {
             self.go(Page::Chat);
         }
         self.panel = Panel::Files;
+        self.chat.panel_chosen = true;
         self.clear_project_item("viewer");
         self.cache.remove("view-source");
         self.fields.insert("view-path", format!("{OUTPUT}{name}"));

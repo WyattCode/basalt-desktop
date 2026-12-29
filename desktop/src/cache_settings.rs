@@ -125,18 +125,20 @@ impl State {
         }
         self.cache.insert("engine-busy".into(), json!(true));
         if self.server["state"] == "running" {
-            self.request("manager:request", json!(["POST", "/m/v1/server/stop"]), |s, r| match r {
-                Ok(_) => s.clear_cache_files(true),
+            let loaded = self.model().to_owned();
+            self.request("manager:request", json!(["POST", "/m/v1/server/stop"]), move |s, r| match r {
+                Ok(_) => s.clear_cache_files(Some(loaded)),
                 Err(e) => {
                     s.cache.remove("engine-busy");
                     s.error = e
                 }
             });
         } else {
-            self.clear_cache_files(false)
+            self.clear_cache_files(None)
         }
     }
-    fn clear_cache_files(&mut self, restart: bool) {
+    /// `loaded`: the model that ran before the engine was stopped for this, to start it again with.
+    fn clear_cache_files(&mut self, loaded: Option<String>) {
         self.request("manager:request", json!(["POST", "/m/v1/storage/clear"]), move |s, r| {
             s.cache.remove("engine-busy");
             match r {
@@ -144,7 +146,8 @@ impl State {
                 Err(e) => s.error = e,
             }
             s.fetch("/m/v1/storage");
-            if restart {
+            if let Some(loaded) = loaded {
+                s.keep_model(&loaded);
                 s.server_op("start")
             }
         });
@@ -192,5 +195,22 @@ mod tests {
         assert_eq!(s.outbox[2]["args"][1], "/m/v1/storage/clear");
         s.receive(json!({"id":3,"reply":{"ok":true,"value":{"freed_bytes":42}}}));
         assert_eq!(s.outbox.last().unwrap()["args"][1], "/m/v1/server/start");
+    }
+    #[test]
+    fn clearing_starts_the_engine_again_with_the_model_that_ran() {
+        let mut s = State::default();
+        s.page = Page::Engine;
+        s.server_tab = ServerTab::Config;
+        s.server = json!({"state":"running"});
+        let models = json!([{"alias":"first","model":"/first"},{"alias":"second","model":"/second"}]);
+        s.config = json!({"text":json!({"models":models}).to_string()});
+        s.frame = json!({"models":[{"id":"second","status":{"value":"loaded"}}]});
+        s.ask_clear_cache();
+        s.confirm_clear_cache();
+        s.receive(json!({"id":1,"reply":{"ok":true}}));
+        s.receive(json!({"id":2,"reply":{"ok":true,"value":{"freed_bytes":42}}}));
+        // it starts empty, because the config's first model is not the one wanted
+        assert_eq!(s.outbox.last().unwrap()["args"], json!(["POST", "/m/v1/server/start", {"lazy":true}]));
+        assert_eq!(s.data("want-model"), "second");
     }
 }

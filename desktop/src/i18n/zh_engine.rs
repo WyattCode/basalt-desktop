@@ -721,4 +721,12 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("there is no branch named {0}", "没有名为 {0} 的分支"),
     ("{0} is not a commit hash", "{0} 不是提交哈希"),
     ("the folder has no path", "文件夹没有路径"),
+    ("The model", "模型"),
+    (
+        "{0} is answering a request. It can be put to sleep when the reply ends.",
+        "{0} 正在回答请求。回复结束后才能让它休眠。",
+    ),
+    ("{0} is answering a request. It can be unloaded when the reply ends.", "{0} 正在回答请求。回复结束后才能卸载。"),
+    ("The model is answering a request. Try again when the reply ends.", "模型正在回答请求。请在回复结束后重试。"),
+    ("{0}: cut short", "{0}：文件不完整"),
 ];

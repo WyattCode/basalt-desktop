@@ -1,10 +1,11 @@
-// Only the outer document belongs to the view. Project scripts run in an opaque, script-only frame.
+// Only the outer document belongs to the view. Project scripts run in an opaque, script-only frame. A page without a
+// background is white, as in a browser, but only once it is there: before that, white would flash in a dark window.
 use wry::{NewWindowResponse, WebViewBuilder};
 const POLICY: &str = "default-src 'none'; frame-src about:; base-uri 'none'; form-action 'none'; connect-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:";
-fn document(source: &str) -> String {
+pub fn document(source: &str) -> String {
     let escaped = source.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
-        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{POLICY}"><meta name="referrer" content="no-referrer"><style>body{{margin:0;background:#141517}}iframe{{display:block;border:0;border-radius:8px;background:white;width:100%;height:100vh}}</style><iframe sandbox="allow-scripts" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'" srcdoc="{escaped}"></iframe>"#
+        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{POLICY}"><meta name="referrer" content="no-referrer"><style>body{{margin:0;background:#141517}}iframe{{display:block;border:0;border-radius:8px;width:100%;height:100vh}}</style><iframe onload="this.style.background='white'" sandbox="allow-scripts" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'" srcdoc="{escaped}"></iframe>"#
     )
 }
 fn allowed(url: String) -> bool {

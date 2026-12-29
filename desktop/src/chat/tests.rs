@@ -40,6 +40,59 @@ fn follow_only_new_successful_writes_and_respect_other_panels() {
     assert_eq!(s.field("view-path"), "a.rs");
 }
 #[test]
+fn the_panel_keeps_what_the_user_chose_until_the_next_message() {
+    let mut s = State::default();
+    ready(&mut s);
+    s.chat.id = "c".into();
+    s.chat.folder = json!({"id":"f"});
+    s.page = Page::Chat;
+    let mut call = 0;
+    let mut edit = |s: &mut State, path: &str| {
+        call += 1;
+        let turn = json!({"role":"tool","tool_call_id":call.to_string(),"edit":{"path":path},"content":"ok"});
+        s.agent_event(&json!({"type":"turns","chat":"c","from":0,"len":1,"turns":[turn]}));
+    };
+    let read = |s: &mut State, content: &str| {
+        let id = s.outbox.pop().unwrap()["id"].clone();
+        s.receive(json!({"id":id,"reply":{"ok":true,"value":{"text":content}}}));
+    };
+    edit(&mut s, "a.rs");
+    read(&mut s, "one");
+    // the open file is read again in its place
+    let shown = s.project.viewer_generation;
+    edit(&mut s, "a.rs");
+    assert_eq!((text(&s.data("viewer")["text"]), s.project.viewer_generation), ("one", shown));
+    read(&mut s, "two");
+    assert_eq!(s.data("viewer")["text"], "two");
+    assert!(s.project.viewer_generation > shown);
+    // back to the list, another file, the output of a command, a closed panel: none of them is replaced
+    s.close_file();
+    edit(&mut s, "a.rs");
+    assert!(s.data("viewer").is_null() && s.outbox.is_empty());
+    s.open_file("b.rs".into());
+    read(&mut s, "mine");
+    edit(&mut s, "a.rs");
+    assert_eq!((s.field("view-path"), s.outbox.len()), ("b.rs", 0));
+    // the user's file is kept up to date too
+    edit(&mut s, "b.rs");
+    read(&mut s, "edited");
+    assert_eq!(s.data("viewer")["text"], "edited");
+    s.open_output("run-1");
+    s.outbox.clear();
+    edit(&mut s, "a.rs");
+    assert_eq!((s.open_output_name(), s.outbox.len()), (Some("run-1"), 0));
+    s.show_panel(Panel::Files);
+    s.outbox.clear();
+    edit(&mut s, "a.rs");
+    assert_eq!((s.panel, s.outbox.len()), (Panel::Closed, 0));
+    // the reply to the next message is followed again
+    s.fields.insert("message", "go on".into());
+    s.send(false);
+    s.outbox.clear();
+    edit(&mut s, "a.rs");
+    assert_eq!((s.panel, s.field("view-path")), (Panel::Files, "a.rs"));
+}
+#[test]
 fn patches_replace_only_the_changed_tail() {
     let mut t = vec![json!(1), json!(2)];
     assert!(patch(&mut t, &json!({"from":1,"len":3,"turns":[3,4]})));
@@ -127,12 +180,12 @@ fn opening_another_chat_or_a_new_one_never_stops_a_reply() {
 #[test]
 fn a_branch_is_named_after_its_chat_and_holds_the_turns_up_to_the_reply() {
     let mut s = State::default();
-    for title in ["Fix the parser", "Fix the parser (branch)"] {
+    for title in ["Fix the parser", "Branch: Fix the parser"] {
         s.chat.title = title.into();
         s.chat.turns = vec![json!({"role":"user"}), json!({"role":"assistant"}), json!({"role":"user"})];
         s.branch_chat(2);
         let asked = &s.outbox.last().unwrap()["args"];
-        assert_eq!(asked[2]["title"], "Fix the parser (branch)");
+        assert_eq!(asked[2]["title"], "Branch: Fix the parser");
         assert_eq!(list(&asked[2]["turns"]).len(), 2);
     }
 }

@@ -76,7 +76,19 @@ fn pack_name(s: &State, id: &str, file: &str) -> String {
 pub(super) fn question(s: &State) -> (String, String, &'static str) {
     let request = s.data("engine-confirm");
     let model = request["target"].as_str().unwrap_or(t("the model"));
+    // the engine refuses both while it answers: the dialog says so and waits, in place of a refusal after the click
+    let name = || request["target"].as_str().map_or_else(|| t("The model").into(), |id| display_name(s, id, ""));
     match text(&request["op"]) {
+        "sleep" if s.answering() => (
+            tf("Put {0} to sleep?", &[&model]),
+            tf("{0} is answering a request. It can be put to sleep when the reply ends.", &[&name()]),
+            t("Sleep"),
+        ),
+        "unload" if s.answering() => (
+            tf("Unload {0}?", &[&model]),
+            tf("{0} is answering a request. It can be unloaded when the reply ends.", &[&name()]),
+            t("Unload"),
+        ),
         "sleep" => (
             tf("Put {0} to sleep?", &[&model]),
             t("This frees VRAM. The model wakes on the next request, which may take a little longer.").into(),
@@ -374,6 +386,23 @@ mod tests {
         assert_eq!(question(&s).1, "This interrupts active requests.");
         s.cache.insert("engine-confirm".into(), json!({"op":"stop","model":"qwen4","target":null}));
         assert_eq!(question(&s).0, "Stop the engine?");
+    }
+
+    /// While the engine answers it refuses to unload or sleep: the dialog says so before the click, with the model's name.
+    #[test]
+    fn unload_and_sleep_say_that_the_model_is_answering() {
+        let mut s = State::default();
+        s.config = json!({"text":r#"{"models":[{"alias":"qwen4","model":"/m/Qwen4-35B-A3B-NVFP4.basalt"}]}"#});
+        s.frame = json!({"slots":[{"state":"idle"},{"is_processing":true}]});
+        for (op, effect) in [
+            ("unload", "Qwen4 35B A3B is answering a request. It can be unloaded when the reply ends."),
+            ("sleep", "Qwen4 35B A3B is answering a request. It can be put to sleep when the reply ends."),
+        ] {
+            s.cache.insert("engine-confirm".into(), json!({"op":op,"model":"qwen4","target":"qwen4"}));
+            assert_eq!(question(&s).1, effect);
+        }
+        s.frame = json!({"slots":[{"state":"idle"}]});
+        assert!(question(&s).1.starts_with("This frees VRAM."));
     }
 
     #[test]

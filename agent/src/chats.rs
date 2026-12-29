@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use basalt_common::util::write_atomic;
+use basalt_common::util::{write_atomic, write_once, Unwritten};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Record {
@@ -188,11 +188,11 @@ impl ChatStore {
         serde_json::from_str(&t).map_err(|e| format!("{}: {e}", f.display()))
     }
 
-    /// Save a chat, stamping it now.
-    pub fn put(&self, mut rec: Record) -> Result<Record, String> {
+    /// Save a chat, stamping it now. One try: `App::save` tries again.
+    pub fn put(&self, mut rec: Record) -> Result<Record, Unwritten> {
         rec.updated = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let f = self.path(&rec.id)?;
-        write_atomic(&f, serde_json::to_string(&rec).map_err(|e| e.to_string())?.as_bytes())?;
+        write_once(&f, serde_json::to_string(&rec).map_err(|e| e.to_string())?.as_bytes())?;
         Ok(rec)
     }
 

@@ -1,5 +1,5 @@
 use super::*;
-use basalt_desktop::engine::{experts_held, rates, tiers};
+use basalt_desktop::engine::{experts_held, rates, slot_busy as busy, tiers};
 use basalt_desktop::i18n::{t, tf, tm};
 use chrono::{Local, TimeZone};
 
@@ -279,10 +279,6 @@ fn cells(r: &V) -> [String; 7] {
         share("reused", "prompt_tokens", "cached"),
         share("drafts_accepted", "drafts_offered", "drafts kept"),
     ]
-}
-
-fn busy(slot: &V) -> bool {
-    slot["is_processing"] == true || !matches!(text(&slot["state"]), "" | "idle")
 }
 
 pub(super) fn activity(s: &State, width: f32, compact: bool, cx: &Cx) -> Div {

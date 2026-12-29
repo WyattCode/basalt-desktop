@@ -36,35 +36,27 @@ pub(crate) fn inventory_path(path: PathBuf) -> PathBuf {
     path.components().collect()
 }
 
-/// How many folders below a models folder are looked in: a download of Hugging Face keeps a pack three down
-/// (`models--OWNER--NAME/snapshots/REVISION`).
-const DEPTH: usize = 3;
 /// How many folders of a models folder are read at most, so picking a whole disk does not hold up the list.
 const FOLDERS: usize = 500;
 
 /// The folder and the ones below it, nearest first, without hidden ones and without following links to folders.
 fn folders(root: &Path) -> Vec<PathBuf> {
     let mut all = vec![root.to_path_buf()];
-    let mut level = 0..1;
-    for _ in 0..DEPTH {
-        for i in level.clone() {
-            let mut below: Vec<PathBuf> = std::fs::read_dir(&all[i])
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| {
-                    e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.')
-                })
-                .map(|e| e.path())
-                .collect();
-            below.sort();
-            all.extend(below);
-            if all.len() >= FOLDERS {
-                all.truncate(FOLDERS);
-                return all;
-            }
+    let mut next = 0;
+    while next < all.len() {
+        let mut below: Vec<PathBuf> = std::fs::read_dir(&all[next])
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.'))
+            .map(|e| e.path())
+            .collect();
+        below.sort();
+        all.extend(below.into_iter().take(FOLDERS - all.len()));
+        if all.len() == FOLDERS {
+            break;
         }
-        level = level.end..all.len();
+        next += 1;
     }
     all
 }
@@ -506,7 +498,7 @@ mod tests {
         let root = t.path();
         let dirs = vec![ModelDir { path: root.to_path_buf(), writable: true }];
         whole_pack(root, "Gemma-4-31B");
-        // a folder per model, a community pack the catalog does not list, and one too deep
+        // A folder per model, community packs at different depths and a hidden folder.
         for (folder, name) in [("Qwen", id), ("mine/packs", "Other-7B"), ("a/b/c/d", "Deep-7B"), (".trash", "Gone-7B")]
         {
             std::fs::create_dir_all(root.join(folder)).unwrap();
@@ -520,13 +512,15 @@ mod tests {
         assert_eq!(
             names,
             [
+                ("Deep-7B-NVFP4.basalt", false),
                 ("Gemma-4-31B-NVFP4.basalt", true),
                 ("Other-7B-NVFP4.basalt", false),
                 ("Qwen4-35B-A3B-NVFP4.basalt", false)
             ]
         );
-        assert_eq!(found[2].model.as_deref(), Some(id));
-        assert_eq!(found[2].dir, root.join("Qwen"));
+        assert_eq!(found[0].dir, root.join("a/b/c/d"));
+        assert_eq!(found[3].model.as_deref(), Some(id));
+        assert_eq!(found[3].dir, root.join("Qwen"));
         let below = root.join("Qwen/Qwen4-35B-A3B-NVFP4.basalt");
         assert!(delete(&dirs, "Qwen4-35B-A3B-NVFP4.basalt", &root.join("downloads.json")).is_err());
         assert!(below.exists());

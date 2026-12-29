@@ -171,8 +171,18 @@ pub fn stream_error(e: &Value, begun: bool) -> String {
     if plain != message {
         return plain;
     }
-    let reason = message.trim().trim_end_matches('.');
+    let reason = if stopped(&message) { "the engine was stopped" } else { message.trim().trim_end_matches('.') };
     format!("{}: {reason}.", if begun { "The reply was cut off" } else { "The engine could not answer" })
+}
+
+/// How the engine's server words an engine that ended without an error: exit code 0, then the last line of its log or
+/// that the log is empty. Someone stopped it, and that line is whatever it wrote last, not why the reply ended. A
+/// crash, a signal, or an error in the log is worded differently and is shown as it is.
+fn stopped(message: &str) -> bool {
+    message
+        .trim()
+        .strip_prefix("the engine exited (code 0), ")
+        .is_some_and(|rest| rest.starts_with("last log line: ") || rest.starts_with("nothing in its log"))
 }
 
 pub const CUT_OFF: &str =
@@ -246,6 +256,29 @@ pub async fn request(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Seen after Stop on the Engine page during a reply: the chat quoted a line about the KV cache as the reason.
+    #[test]
+    fn an_engine_that_was_stopped_is_said_so_and_a_failure_keeps_its_reason() {
+        let quiet = "the engine exited (code 0), last log line: basalt serve: elastic KV: 6544 cells backed (+36 MiB)";
+        assert_eq!(stream_error(&json!({"message":quiet}), true), "The reply was cut off: the engine was stopped.");
+        assert_eq!(
+            stream_error(&json!(format!("{quiet}; the next request restarts it")), false),
+            "The engine could not answer: the engine was stopped."
+        );
+        assert_eq!(
+            stream_error(&json!("the engine exited (code 0), nothing in its log"), true),
+            "The reply was cut off: the engine was stopped."
+        );
+        for failure in [
+            "the engine exited (code 70), last log line: basalt serve: stalled",
+            "the engine exited (code 0), last error in its log: basalt: error: out of memory",
+            "the engine exited (code 0) after it reported: launch timed out",
+            "the engine was killed by SIGKILL, last log line: basalt serve: ready",
+        ] {
+            assert_eq!(stream_error(&json!(failure), true), format!("The reply was cut off: {failure}."));
+        }
+    }
 
     #[test]
     fn frames_are_cut_at_blank_lines_in_either_line_ending() {

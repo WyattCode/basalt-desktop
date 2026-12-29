@@ -5,7 +5,7 @@ use super::*;
 pub(super) struct Press {
     /// Where the button went down on him.
     down: Option<Point<f32>>,
-    /// He is in the hand or falls out of it.
+    /// He is in the hand or falls out of it, until he touches the ground.
     pub held: bool,
     /// The turns of a pointer that strokes him: where, when, and which way it went.
     pub strokes: Vec<(f32, Instant, f32)>,
@@ -131,7 +131,6 @@ impl Buddy {
     fn let_go(&mut self, scale: f32, cx: &mut Context<Self>) {
         self.press.down = None;
         let Some(ledge) = self.ledge.filter(|_| self.moves()) else {
-            self.press.held = false;
             self.stop();
             return self.live(cx);
         };
@@ -176,7 +175,6 @@ impl Buddy {
                 cx.background_executor().timer(Duration::from_secs_f32(1. / fps)).await;
             }
             let _ = him.update(cx, |him, cx| {
-                him.press.held = false;
                 him.next = (hard > 0.7).then_some("dizzy");
                 him.live(cx);
             });
@@ -184,6 +182,7 @@ impl Buddy {
     }
     fn land(&mut self, beside: bool, hard: f32, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
+        self.press.held = false;
         self.lava.thud(self.x as i32, self.y as i32, self.k, hard);
         if beside {
             (self.at, self.lounge) = (At::Beside, Some(now + Duration::from_secs(25)));

@@ -456,7 +456,7 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("The Manager disconnected.", "与管理器的连接已断开。"),
     // Saved pairings
     ("This machine needs pairing again.", "这台服务器需要重新配对。"),
-    ("The login keychain is locked.", "登录钥匙串已锁定。"),
+    ("The login keychain did not allow access.", "登录钥匙串未允许访问。"),
     ("Could not read the login keychain.", "无法读取登录钥匙串。"),
     ("Credential Manager is locked.", "凭据管理器已锁定。"),
     ("Could not read Credential Manager.", "无法读取凭据管理器。"),
@@ -603,4 +603,6 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("{0} stays", "{0} 会保留"),
     ("{0} is outside Basalt's folders", "{0} 不在 Basalt 的文件夹内"),
     ("{0} is not a file", "{0} 不是文件"),
+    ("Basalt can't access your keychain.", "Basalt 无法访问你的钥匙串。"),
+    ("{0} Click Try again and allow access.", "{0}请点击“重试”并允许访问。"),
 ];
